@@ -16,6 +16,8 @@ body {
 
 /* === Wrapper === */
 #wrapper {
+    position: relative;
+    isolation: isolate;
     background-color: #fff;
     padding: 1.5rem;
     border-radius: 8px;
@@ -112,16 +114,64 @@ form button:disabled:hover {
 
 /* === Statusfält och val === */
 #status {
-    margin: 1rem 0;
-    font-weight: bold;
-    /* color: #2979be; */ /* Tidigare */
-    color: #005293;
+    box-sizing: border-box;
+    margin: 0.75rem 0 1rem;
+    padding: 0.75rem 1rem;
+    border-left: 4px solid #005293;
+    border-radius: 4px;
+    background: #edf3fa;
+    color: #17466c;
+    overflow-wrap: anywhere;
+}
+
+#status[data-kind="success"] {
+    border-left-color: #297444;
+    background: #edf7ee;
+    color: #245c35;
+}
+
+#status[data-kind="warning"] {
+    border-left-color: #a66a13;
+    background: #fff6e5;
+    color: #70480e;
+}
+
+#status[data-kind="error"] {
+    border-left-color: #a52e32;
+    background: #fcebeb;
+    color: #862529;
+}
+
+#status[hidden] {
+    display: none;
+}
+
+.file-info {
+    margin: 0.35rem 0 0;
+    font-size: 0.85rem;
+    color: #555;
+    overflow-wrap: anywhere;
+}
+
+#fileFeedback[data-kind="error"] {
+    color: #862529;
+    font-weight: 600;
+}
+
+#fileFeedback[hidden] {
+    display: none;
 }
 
 #modelSelect {
     padding: 4px;
     border: 1px solid #ccc;
     border-radius: 4px;
+}
+
+.api-key-hint {
+    margin: 0 0 0.7rem;
+    color: #555;
+    font-size: 0.85rem;
 }
 
 /* === Sektion för AI-val === */
@@ -167,6 +217,11 @@ form button:disabled:hover {
     margin-right: auto;
 }
 
+/* The wrapper's button rule uses display: block, so honour hidden explicitly. */
+#wrapper > button[hidden] {
+    display: none;
+}
+
 /* === Noggrannhet och motorval på samma rad === */
 .accuracy-row {
     display: flex;
@@ -193,17 +248,80 @@ form button:disabled:hover {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.75rem 1.5rem;
+    gap: 0.75rem 1rem;
     margin-bottom: 0.5rem;
 }
 
-.upload-row input[type="file"] {
-    margin-bottom: 0;
-    /* At the full font size the file selector is about 300 px wide, more
-       than a panel on a narrow phone. Let it shrink to the panel; the browser
-       then shortens the "no file chosen" text. */
+/* Keep the real file input keyboard-accessible while displaying the selected
+   name and size together, without the browser's duplicate filename. */
+.file-picker {
+    position: relative;
+    /* Limit the picker column rather than pushing encryption to the far edge. */
+    flex: 0 1 18rem;
     min-width: 0;
     max-width: 100%;
+}
+
+.file-picker-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+.file-picker-label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.file-picker-button {
+    flex: none;
+    padding: 0.15rem 0.5rem;
+    border: 1px solid #888;
+    border-radius: 4px;
+    background: #f0f0f0;
+    color: #333;
+    white-space: nowrap;
+}
+
+.file-picker-input:not(:disabled) + .file-picker-label:hover .file-picker-button {
+    background: #e4e4e4;
+}
+
+.file-picker-input:focus-visible + .file-picker-label .file-picker-button {
+    outline: 2px solid #005293;
+    outline-offset: 2px;
+}
+
+.file-picker-input:disabled + .file-picker-label {
+    cursor: default;
+    opacity: 0.7;
+}
+
+.file-picker-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.file-picker-size {
+    flex: none;
+    white-space: nowrap;
+    color: #555;
+    font-size: 0.85rem;
+}
+
+.file-picker-size[hidden] {
+    display: none;
 }
 
 #encryptionLabel {
@@ -219,6 +337,68 @@ form button:disabled:hover {
     display: block;
     margin-bottom: 0.1rem;
     color: #333;
+}
+
+/* Selected analyses stay checked when their detail panel is collapsed. */
+.analysis-option-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    margin-bottom: 0.15rem;
+}
+
+.analysis-option-row > input {
+    flex: none;
+    margin: 0 0.1rem 0 0.25rem;
+}
+
+.analysis-option-row .analysis-options-toggle {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: #333;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.analysis-option-row .analysis-options-toggle:not(:disabled):hover {
+    color: #005293;
+    text-decoration: underline;
+}
+
+.analysis-option-row .analysis-options-toggle:focus-visible {
+    outline: 2px solid #005293;
+    outline-offset: 2px;
+}
+
+.analysis-option-row .analysis-options-toggle:disabled {
+    background: none;
+    box-shadow: none;
+    color: #333;
+    opacity: 1;
+    cursor: default;
+}
+
+/* A small chevron indicates whether a selected, editable section is open. */
+.analysis-option-row > input:checked + .analysis-options-toggle:not(:disabled)::after {
+    content: "";
+    display: inline-block;
+    width: 0.35em;
+    height: 0.35em;
+    margin-left: 0.5em;
+    border-right: 1.5px solid #005293;
+    border-bottom: 1.5px solid #005293;
+    transform: translateY(-0.1em) rotate(-45deg);
+}
+
+.analysis-option-row > input:checked + .analysis-options-toggle[aria-expanded="true"]::after {
+    transform: translateY(-0.15em) rotate(45deg);
+}
+
+#customPromptWarning {
+    margin: 0.2rem 0 0 1.5rem;
 }
 
 /* === Redigerbar sammanfattningsinstruktion === */
@@ -376,6 +556,36 @@ form button:disabled:hover {
     color: #333;
 }
 
+/* Import and export are available even if this editor's saved list is empty. */
+.prompt-editor-transfer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 1rem;
+    padding: 0.45rem 1rem;
+    border-bottom: 1px solid #e6ecf2;
+    font-size: 0.8rem;
+}
+
+#promptTransferStatus {
+    flex: 1 1 100%;
+    margin: 0;
+    color: #245c35;
+    overflow-wrap: anywhere;
+}
+
+#promptTransferStatus[data-kind="info"] {
+    color: #333;
+}
+
+#promptTransferStatus[data-kind="error"] {
+    color: #862529;
+}
+
+#promptTransferStatus[hidden] {
+    display: none;
+}
+
 /* The fixed opening of the custom analysis: visibly part of the instruction,
    visibly not editable. */
 .prompt-editor-prefix {
@@ -477,29 +687,74 @@ form button:disabled:hover {
     color: #555;
 }
 
-/* === Laddningssymbol === */
+/* Bearbetningsöverlägg: påverkar inte appens höjd eller bredd. */
+#spinner-container {
+    position: absolute;
+    inset: 0;
+    max-width: none;
+    margin: 0;
+    z-index: 10;
+    border-radius: inherit;
+    background: rgba(242, 242, 242, 0.82);
+}
+
+#spinner-container[hidden] {
+    display: none;
+}
+
+.processing-card {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    box-sizing: border-box;
+    width: min(340px, calc(100% - 48px));
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+    padding: 1.5rem 1rem;
+    border: 1px solid #dbe3ea;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.processing-card p {
+    margin: 0.65rem 0 0;
+    font-size: 0.9rem;
+    color: #555;
+}
+
+.processing-card .processing-title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: #005293;
+}
+
+.processing-time {
+    font-variant-numeric: tabular-nums;
+}
+
 .spinner {
-    border: 8px solid #f3f3f3;
-    /* border-top: 8px solid green; */ /* Tidigare */
-    border-top: 8px solid #005293;
+    box-sizing: border-box;
+    border: 4px solid #dbe3ea;
+    border-top-color: #005293;
     border-radius: 50%;
     width: 40px;
     height: 40px;
     animation: spin 1s linear infinite;
-    margin: auto;
+    margin: 0 auto 1rem;
 }
 
 @keyframes spin {
-    0% { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
+    to { transform: rotate(360deg); }
 }
 
-/* === Centrering av spinner === */
-#spinner-container {
-    display: none;
-    text-align: center;
-    margin-top: 20px;
+@media (prefers-reduced-motion: reduce) {
+    .spinner { animation: none; }
 }
+
 
 /* === Tätare formulär ===
    Spacing is set on the fields themselves rather than with repeated <br>

@@ -19,7 +19,7 @@ The completed transcription and selected analyses are assembled as a **Microsoft
 - 🧩 Separate Word headings for each available output section
 - 🧱 Convert AI Markdown-style structure to native Word headings, lists and text formatting
 - 🟨 Show suspected transcription errors with Word highlighting instead of `[FEL?]` control tags
-- ⬇️ Automatically download the DOCX when transcription and selected analyses are complete
+- ⬇️ Automatically download the DOCX when transcription and selected analyses are complete, with a manual download/retry button
 - 🔑 Enter an OpenAI API key in the browser; it is not persisted server-side
 - 🔒 Optional client-side encryption of the uploaded audio file
 - 🔐 AES-256-GCM encryption of the server-side DOCX result when encryption is enabled
@@ -56,13 +56,13 @@ When encryption is enabled, the complete DOCX package is first generated in a `B
 results/intervju_a1b2c3d4-e5f6-47a8-9012-3456789abcde.docx.encrypted
 ```
 
-That file is **not** a readable Word document while it is on disk. When the job is complete, the browser automatically requests the result. The server decrypts the encrypted bytes only in memory and streams them back with the normal client filename:
+That file is **not** a readable Word document while it is on disk. When the job is complete, the browser automatically requests the result. The server decrypts the encrypted bytes only in memory and returns them with the normal client filename:
 
 ```plaintext
 intervju_a1b2c3d4-e5f6-47a8-9012-3456789abcde.docx
 ```
 
-After the HTTP response has finished streaming, the server-side result file is deleted. If encryption is disabled, the temporary server-side result is a normal `.docx` file and is likewise deleted after it has been streamed.
+The server-side result is kept for repeated downloads until the age-based cleanup (`JBG_RETENTION_HOURS`, 24 hours by default). If encryption is disabled, the temporary server-side result is a normal `.docx` file and follows the same retention rule.
 
 > **Strict encrypted-at-rest operation:** set `ENCRYPTION_IS_OPTIONAL=0`. The GUI then forces encryption and the backend rejects upload requests that omit the encryption key. With this configuration, neither the uploaded audio nor the generated DOCX is stored as plaintext on server disk. Plaintext necessarily exists transiently in process memory while transcription, analysis, DOCX generation and download are performed.
 
@@ -163,15 +163,31 @@ Then open:
 
 ### How to use
 
-1. Select an audio file (mp3, m4a, wav, aac, flac or ogg).
-2. Enter an OpenAI API key if you want to use the optional analysis functions.
+1. Select an audio file (mp3, m4a, wav, aac, flac or ogg). The page shows the current allowed formats and upload limit, the selected filename and size together on the compact file-picker row next to the encryption option, and an inline message if the file is empty, oversized or has an unsupported extension. An invalid selected file disables upload until it is replaced or cleared. These checks do not replace server-side validation or verify the actual audio contents.
+2. Enter an OpenAI API key if you want to use the optional analysis functions or the marked/speaker presentations. Without a key, these choices and the model menu are disabled. Removing the key clears the AI selections (returning a marked/speaker presentation to raw text) but keeps saved prompt instructions. Raw text and timestamps remain available. A non-empty key enables the controls; its validity is not checked at this point.
 3. Select an OpenAI model.
-4. Select the desired analysis options.
-5. Click **Ladda upp**.
-6. Follow the processing status in the GUI.
-7. When transcription and all selected analyses are complete, the `.docx` file is downloaded automatically.
+4. Select the desired analysis options. Only one selected analysis or speaker-presentation settings panel is expanded at a time. Click the name of a selected analysis to open or close its settings, independently of the checkbox; clicking an unselected name selects it and opens its settings. Collapsing a panel does not change any selection or instruction.
+5. Click **Ladda upp**. All analysis settings panels collapse while the job runs; the checked analyses and chosen instructions remain in effect.
+6. Follow the processing status in the GUI. Status messages below the action button distinguish completed downloads, warnings (for example a failed download or uncertain job status), errors and informational messages using both wording and colour.
+7. When transcription and all selected analyses are complete, the browser starts downloading the `.docx` file automatically.
+8. When the job is complete, the download button replaces **Ladda upp** above the status text. The success message explains that downloading is automatic and manual downloads are available until the page is reloaded. If you cannot find the document, choose **Ladda ner igen**. If the automatic download fails, choose **Försök ladda ner igen**. Neither action uploads the audio or runs the transcription or analyses again. The same result and filename are requested, and with encryption enabled the same in-memory encryption key is sent. Keep the page open: reloading or closing it loses the completed job's information and the key. A repeat download is possible only while the result is still available on the server. Reload the page when you are ready to start another job.
 
 The transcription text itself is never inserted into the GUI.
+
+### Remembered preferences
+
+The browser remembers the last explicitly chosen accuracy, fast/slow engine,
+transcription presentation and OpenAI model using `localStorage`. They are
+restored on page load in the same browser. A model removed from the server
+menu falls back to the server's default; a presentation that requires an
+API key falls back to raw text if the key is absent. Entering a key later
+does not automatically select a model-dependent presentation. Restoring a
+speaker presentation does not expand its settings panel.
+
+Encryption continues to default to enabled, and the optional summary,
+follow-up questions and custom analysis checkboxes are not restored. The
+existing instruction text and summary style storage works as before.
+
 
 ---
 
@@ -186,8 +202,8 @@ The web interface can encrypt the uploaded audio and the generated DOCX result w
 5. After transcription and all requested analyses, `python-docx` builds the Word package in an in-memory `BytesIO` stream.
 6. The in-memory DOCX bytes are encrypted with AES-256-GCM before being written to the `results/` directory. No plaintext DOCX temporary file is created in encrypted mode.
 7. When processing is complete, the frontend automatically calls the download endpoint. The encryption key is sent in POST form data rather than in the URL.
-8. The server decrypts the result **in memory** and streams a normal `.docx` response to the browser.
-9. After the response has finished streaming, the server deletes the stored result file.
+8. The server decrypts the result **in memory** and returns a normal `.docx` response to the browser.
+9. The stored result remains encrypted and can be requested again until the age-based cleanup deletes it.
 10. The temporary uploaded audio file is also deleted after processing.
 
 ### What the result document contains
@@ -530,11 +546,13 @@ The last checkbox, **Anpassad**, runs an analysis the user describes. The instru
 
 The opening is shown above the text field but cannot be edited. The user writes only what follows it, and only that is sent, as `custom_prompt`; the server puts its own copy of the opening first. The result appears as **Anpassad analys** in the document, after the other analyses, and as its own row in the statistics and cost table. Long recordings are split and merged the same way as a summary.
 
-The checkbox works differently from the others:
+The checkbox and editor work independently, like the other analyses:
 
-- Clicking it when unchecked opens the editor. **Klar** leaves it checked only if something has been written after the opening; **Avbryt**, Esc or an empty text leaves it unchecked.
-- Clicking it when checked unchecks it, without opening the editor. The text is kept.
-- The text is remembered in the browser's `localStorage` between visits, so clicking the box again opens the editor with the last text. The box itself always starts unchecked.
+- Checking **Anpassad** selects the analysis and expands its settings with **Redigera promptinstruktioner** without opening the editor. Clicking the link opens the current instruction.
+- The checkbox label shows the applied saved instruction's name (up to 30 characters including an ellipsis, with the full name on hover), **Egen instruktion** for unnamed text, or **Ingen instruktion vald** if empty. An old applied text is matched against saved instructions if possible.
+- **Klar** applies the text without changing the checkbox. **Avbryt**, Esc or clicking the backdrop keeps the applied text and selection.
+- If the box is checked but the instruction is empty, the page asks the user to choose or write one and disables **Ladda upp** until the instruction is supplied or the box is unchecked.
+- Unchecking hides the editor link but retains the text and its name. The text and name are remembered in the browser's `localStorage`; the checkbox always starts unchecked.
 
 The server rejects a request with the custom analysis checked but nothing written after the opening.
 
@@ -544,10 +562,29 @@ All three instructions are capped at 20 000 characters, like the summary instruc
 
 In the editor, any edited instruction can be saved under a name with **Spara som…** and picked again later from the **Sparade instruktioner** menu at the top of the editor; **Ta bort** deletes the one selected. This works for all four instructions - summary, follow-up questions, speakers and the custom analysis - and each has its own list, so a saved custom analysis such as "Beslutslista" does not appear among the speaker instructions.
 
-- Picking a saved instruction only fills in the field. **Klar** applies it as usual, and for **Anpassad** that is what checks the box.
+- Picking a saved instruction only fills in the field. **Klar** applies it as usual; for **Anpassad**, it also updates the checkbox label with the applied saved name.
 - Saving an existing name asks before replacing it. A text that is empty or equal to the standard text cannot be saved.
 - Up to 20 instructions per kind, with names of up to 60 characters.
 - The lists are kept in the browser's `localStorage` (`jbg_saved_prompts_summary`, `_questions`, `_speakers`, `_custom`), so they belong to one browser on one computer and are never sent to the server. Instructions the whole team should have belong in `policy/prompt_policy.json` instead.
+
+### Import and export of saved instructions
+
+In any prompt editor, **Exportera sparade instruktioner** downloads one
+versioned JSON file with all four types of named saved instructions.
+The export excludes the current unsaved/unnamed instruction, API keys,
+user preferences and transcription data. The file contains the instruction
+texts in plain text, so check them for sensitive content before sharing.
+
+**Importera instruktioner** reads this file in the browser, validates the
+format, instruction types, unique names within each type, and name/text
+lengths, and merges it with the local lists. The 20-instructions-per-type
+limit still applies; an import that exceeds it is rejected before storing
+anything. Identical instructions are unchanged. Where the same name has
+different text, the user can approve replacing the conflicting entries or
+keep the existing ones; new names are imported either way. No imported
+instruction is applied automatically: it appears in the appropriate saved
+instruction menu and can be selected and applied with **Klar**. Imports
+and exports do not contact the server.
 
 ### How long transcriptions are handled
 
@@ -630,7 +667,7 @@ The default is 1024 MB. The page refuses a larger file before uploading it, and 
 JBG_RETENTION_HOURS=24
 ```
 
-The default is 24 hours. The cleanup runs when the application starts and then once an hour. It only matters for files that normal processing did not remove: an upload whose job was cut short by a restart, or a result that was never downloaded.
+The default is 24 hours. The cleanup runs when the application starts and then once an hour. It applies to uploads left behind by interrupted jobs and all stored results, including results that have already been downloaded.
 
 The value must be a whole number of hours. A value below 3 is raised to 3, since a job may run for up to two hours (`--timeout 7200` in `startup.sh`) and its upload must not be deleted while it is still being transcribed. If a result should remain downloadable longer, for example over a weekend, raise the value.
 
@@ -761,7 +798,7 @@ az webapp up --name jbg-transkribering --resource-group jbg-rg --sku B1 --runtim
 az webapp config set --name jbg-transkribering --resource-group jbg-rg --startup-file startup.sh
 ```
 
-The application uses its local `results/` directory as temporary result storage while a completed DOCX is waiting to be downloaded. In encrypted mode those files contain AES-GCM ciphertext rather than a readable Word package. Files are deleted after their download response has finished streaming. Files left behind by interrupted jobs or failed downloads are deleted once they are older than `JBG_RETENTION_HOURS` (24 hours by default).
+The application uses its local `results/` directory as temporary result storage while a completed DOCX is waiting to be downloaded. In encrypted mode those files contain AES-GCM ciphertext rather than a readable Word package. Results remain available for repeat downloads and are deleted by the age-based cleanup once they are older than `JBG_RETENTION_HOURS` (24 hours by default).
 
 ---
 
@@ -772,11 +809,11 @@ The application uses its local `results/` directory as temporary result storage 
 - With encryption enabled, the DOCX is generated in memory and only AES-GCM ciphertext is stored in `results/`.
 - The result is decrypted only to an in-memory stream for download.
 - The encryption key is not included in status URLs; the download request sends it as POST form data.
-- The AES key exists only in the current browser page session. Reloading or closing the page before the automatic download loses that key; an encrypted result left on the server would then require cleanup rather than recovery through the GUI.
-- The stored result file is deleted after the download response has finished streaming.
+- The AES key and completed job information exist only in the current browser page session. Reloading or closing the page loses them, even after the first download, so another download through the GUI is no longer possible.
+- The stored result file is retained for retries until the age-based cleanup deletes it.
 - A server cannot reliably know that the browser ultimately saved a file to the user's filesystem; it can only know that the full HTTP response was delivered.
 - With encryption off, transcriptions are kept in clear text in `cache/` for `JBG_CACHE_RETENTION_HOURS` (24 hours by default), so that the same file can be analysed again without a new transcription. With encryption on, nothing is cached.
-- Interrupted processing or failed downloads can leave files in `uploads/` or `results/`. The application deletes them once they are older than `JBG_RETENTION_HOURS` (24 hours by default), so such a file can stay on disk for up to that long plus one hour.
+- Interrupted processing can leave files in `uploads/`, and completed results remain in `results/` even after a successful download. The application deletes them once they are older than `JBG_RETENTION_HOURS` (24 hours by default), so such a file can stay on disk for up to that long plus one hour.
 - Set `ENCRYPTION_IS_OPTIONAL=0` when plaintext server-side result files must never be permitted by application configuration.
 - The OpenAI API key is not intentionally stored server-side.
 
@@ -784,7 +821,7 @@ The application uses its local `results/` directory as temporary result storage 
 
 ## 🧼 Cleanup
 
-Normal successful web runs delete the temporary uploaded audio and remove the result file after it has been streamed to the browser. A failed job also deletes its upload. Files left behind by a restart mid-job or a result that was never downloaded are removed by the built-in cleanup once they are older than `JBG_RETENTION_HOURS`; see *Retention of files left on the server*.
+Normal successful web runs delete the temporary uploaded audio. A failed job also deletes its upload. All stored results, whether downloaded or not, and uploads left behind by a restart mid-job are removed by the built-in cleanup once they are older than `JBG_RETENTION_HOURS`; see *Retention of files left on the server*.
 
 To empty the folders by hand, for example on a development machine, stop the application first so that no active job is affected. In PowerShell:
 

@@ -122,6 +122,59 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Solved
 
+- [X] Compact the file-picker row so the encryption checkbox sits closer
+  to the file picker, and clarify the successful download status message.
+
+- [X] Export all four types of named saved instructions to a versioned JSON
+  file and import them locally from any prompt editor. Validate imported
+  data and the existing per-type limits before saving, keep identical
+  entries, and ask before replacing same-name entries with different text.
+  Do not export keys, preferences or unnamed/unsaved text, and never apply
+  an imported instruction automatically.
+
+- [X] Remember the selected OpenAI model, fast/slow engine and transcription
+  presentation in browser localStorage, alongside the existing accuracy
+  preference. Restore only models supplied by the current server menu and
+  formats available with the current API key, without opening settings
+  panels. Do not persist the encryption or optional analysis selections.
+
+- [X] Keep at most one analysis or speaker-presentation settings panel
+  expanded at a time, independently of the selected analysis checkboxes
+  and prompts. Click a selected analysis name to reopen or collapse its
+  panel without toggling its checkbox, and collapse them all once a job starts. Keep the missing custom instruction
+  warning visible independently of panel expansion.
+
+- [X] Show the allowed audio formats and upload limit, selected file name and
+  size on the same row. Validate the selected file immediately and again at upload; use inline
+  Swedish messages instead of validation popups and prevent invalid selections
+  from starting a job. Combine file validity with the existing custom-analysis
+  guard and one-job-per-page lock. Distinguish successful, warning, error and
+  informational result statuses visually without changing backend behaviour.
+
+- [X] Give the custom analysis the same selection and editing interaction as
+  the other analyses. Checking the box reveals its editing link without
+  opening the dialog. Show the applied saved instruction's name, or whether
+  it is unnamed or missing; disable upload if the selected instruction is
+  empty. Cancelling an edit keeps the applied text and selection. Hide the
+  link when deselected or when the API key is removed.
+
+- [X] Apply the same API key presence check on page load and when the key
+  changes. Disable the model menu, all optional analyses and model-dependent
+  presentations without a key, clear selected AI options and return to raw
+  text if needed, hide their editors, but keep saved instructions. Explain
+  why the choices are unavailable; this does not validate the key with OpenAI.
+- [X] Place the manual download button in the upload button's position above
+  the status text once the job is complete; reloading the page restores the
+  initial upload view.
+
+- [X] Offer a manual repeat download of the completed DOCX after the
+  automatic attempt, whether it succeeds or fails. Keep the job id and
+  filename in page memory and reuse the existing in-memory encryption key
+  and download endpoint; do not upload, poll or transcribe again. Prevent
+  simultaneous download attempts and explain that reloading the page loses
+  the information required to retry. The existing age-based result retention
+  allows this without backend changes; the README now reflects that rule.
+
 - [X] Split `src/JBGtranscriber.py` (2 800 lines, one class with 85 methods)
   into seven mixin modules: prompt policy, language model, segmentation,
   speech to text, analyses, speakers and document. `JBGtranscriber.py` keeps
