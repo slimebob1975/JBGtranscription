@@ -43,9 +43,6 @@ The version number is kept only in `VERSION`, and each release is tagged
     cause on the page, not only in the console.
   - Add tests for each kind of error; the fake client in tests/support.py
     can raise the OpenAI library's own exceptions.
-- [ ] Run the JavaScript and Python tests in both GitHub workflows before
-  packaging the deployment. Stop deployment on failure. Do not run these
-  tests in `startup.sh` on Azure.
 - [ ] Support recordings in languages other than Swedish, for a limited set
   of languages. Today everything assumes Swedish: the KB-Whisper models from
   KBLab are trained for Swedish, the transcription is run with Swedish as
@@ -115,6 +112,11 @@ The version number is kept only in `VERSION`, and each release is tagged
 - [ ] Investigare if marking of suspected errors and timestamps in the transcribed text can be combined
 
 ## Solved
+
+- [X] Run JavaScript and Python tests in both GitHub build workflows before
+  packaging or deploying to Azure. Use Python 3.13 from the build venv and
+  Node.js 22. Package only tracked files plus build metadata, excluding
+  runtime files and tests' generated outputs. No tests in `startup.sh`.
 
 - [X] Run JavaScript and Python tests before starting the local service,
   using the configured virtual environment. Stop on dependency, pull or

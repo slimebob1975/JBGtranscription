@@ -252,6 +252,17 @@ If you already have a local `start_local_service.ps1`, merge the updated
 template into it while retaining your own configuration. That file is not
 tracked or overwritten by Git.
 
+### Deployment test gate
+
+Both the Dev and Prod GitHub Actions workflows set up Python 3.13 and
+Node.js 22, install requirements into the build virtual environment and
+run the JavaScript and Python test suites. A failing command or test stops
+the build before the deployment artifact is made. Only Git-tracked files
+from the tested commit plus its generated `build_info.json` are packaged;
+the virtual environment, test output and runtime files are not included.
+The Azure deployment job depends on the successful build, so tests are not
+run during the Azure service startup.
+
 ### Transcription accuracy
 
 The Whisper model used to be the largest that fits in the available RAM. The
