@@ -126,6 +126,12 @@ form button:disabled:hover {
     border-radius: 4px;
 }
 
+.api-key-hint {
+    margin: 0 0 0.7rem;
+    color: #555;
+    font-size: 0.85rem;
+}
+
 /* === Sektion för AI-val === */
 /* Shared by every settings panel, so a new one cannot fall back to the
    browser's default fieldset look. */
@@ -170,7 +176,7 @@ form button:disabled:hover {
 }
 
 /* The wrapper's button rule uses display: block, so honour hidden explicitly. */
-#retryDownload[hidden] {
+#wrapper > button[hidden] {
     display: none;
 }
 

@@ -164,13 +164,13 @@ Then open:
 ### How to use
 
 1. Select an audio file (mp3, m4a, wav, aac, flac or ogg).
-2. Enter an OpenAI API key if you want to use the optional analysis functions.
+2. Enter an OpenAI API key if you want to use the optional analysis functions or the marked/speaker presentations. Without a key, these choices and the model menu are disabled. Removing the key clears the AI selections (returning a marked/speaker presentation to raw text) but keeps saved prompt instructions. Raw text and timestamps remain available. A non-empty key enables the controls; its validity is not checked at this point.
 3. Select an OpenAI model.
 4. Select the desired analysis options.
 5. Click **Ladda upp**.
 6. Follow the processing status in the GUI.
 7. When transcription and all selected analyses are complete, the browser starts downloading the `.docx` file automatically.
-8. If you cannot find the document, choose **Ladda ner igen**. If the automatic download fails, choose **Försök ladda ner igen**. Neither action uploads the audio or runs the transcription or analyses again. The same result and filename are requested, and with encryption enabled the same in-memory encryption key is sent. Keep the page open: reloading or closing it loses the completed job's information and the key. A repeat download is possible only while the result is still available on the server.
+8. When the job is complete, the download button replaces **Ladda upp** above the status text. If you cannot find the document, choose **Ladda ner igen**. If the automatic download fails, choose **Försök ladda ner igen**. Neither action uploads the audio or runs the transcription or analyses again. The same result and filename are requested, and with encryption enabled the same in-memory encryption key is sent. Keep the page open: reloading or closing it loses the completed job's information and the key. A repeat download is possible only while the result is still available on the server. Reload the page when you are ready to start another job.
 
 The transcription text itself is never inserted into the GUI.
 

@@ -79,6 +79,7 @@ test('overlay, elapsed time, live status, duplicate submission, encrypted downlo
     await s.upload();
     await s.retry();
     assert.equal(s.node('retryDownload').hidden, true);
+    assert.equal(s.node('button').hidden, false);
     assert.equal(s.node('processingAccuracy').textContent, 'Vald noggrannhet: medel');
     assert.equal(s.panel.attrs['aria-busy'], 'true');
     s.tick(84000);
@@ -96,12 +97,14 @@ test('overlay, elapsed time, live status, duplicate submission, encrypted downlo
     release(); await work;
     assert.equal(s.downloads(), 1); clean(s);
     assert.equal(s.node('retryDownload').hidden, false);
+    assert.equal(s.node('button').hidden, true);
     assert.equal(s.node('retryDownload').textContent, 'Ladda ner igen');
 });
 test('validation does not start overlay', async () => {
     const s = setup([], { missingFile: true }); await s.upload();
     await s.retry();
     assert.equal(s.node('retryDownload').hidden, true);
+    assert.equal(s.node('button').hidden, false);
     assert.equal(s.alerts.length, 1); assert.equal(s.calls.length, 0);
     assert.equal(s.node('spinner-container').hidden, true); assert.equal(s.timers.size, 0);
 });
@@ -117,6 +120,7 @@ for (const [name, responses, opts, expected] of [
     const s = setup(responses, opts); await s.upload(); clean(s);
     assert.match(s.node('status').textContent, expected); assert.equal(s.downloads(), 0);
     assert.equal(s.node('retryDownload').hidden, name !== 'download HTTP error');
+    assert.equal(s.node('button').hidden, name === 'download HTTP error');
     if (name !== 'download HTTP error') {
         const count = s.calls.length;
         await s.retry();
@@ -181,4 +185,104 @@ test('failed manual attempts leave retry available, including missing result and
     await s.retry(); clean(s);
     assert.equal(s.downloads(), 2);
     assert.equal(s.node('retryDownload').textContent, 'Ladda ner igen');
+});
+
+// The API-key controls are independent of network requests and the prompt
+// editor's stored texts. Exercise the same setup function used on page load.
+function setupKeyOptions(key = '') {
+    const nodes = new Map();
+    function node(id) {
+        if (!nodes.has(id)) nodes.set(id, {
+            checked: false, disabled: false, hidden: false, value: '',
+            events: {}, addEventListener(event, callback) { this.events[event] = callback; },
+            fire(event) { this.events[event](); },
+        });
+        return nodes.get(id);
+    }
+    const radios = ['raw', 'timestamps', 'marked', 'speakers'].map(value => {
+        const radio = node(value);
+        radio.value = value;
+        let checked = false;
+        // Match native radio group behaviour when changing .checked.
+        Object.defineProperty(radio, 'checked', {
+            get() { return checked; },
+            set(next) {
+                checked = next;
+                if (next) for (const other of radios) if (other !== radio) other.checked = false;
+            },
+        });
+        return radio;
+    });
+    node('raw').checked = true;
+    node('apiKey').value = key;
+    const context = vm.createContext({ document: {
+        getElementById: node,
+        querySelectorAll: () => radios,
+        querySelector(selector) {
+            if (selector.endsWith(':checked')) return radios.find(r => r.checked) || null;
+            return node(selector.match(/value="([^"]+)"/)[1]);
+        },
+    } });
+    const setupSource = source.slice(source.indexOf('function setUpApiKeyOptions()'),
+        source.indexOf('document.addEventListener("DOMContentLoaded"'));
+    vm.runInContext(setupSource + '\nsetUpApiKeyOptions();', context);
+    return node;
+}
+
+test('no API key disables all model-dependent choices at initial load', () => {
+    const node = setupKeyOptions('   ');
+    for (const id of ['optSummary', 'optQuestions', 'optCustom', 'modelSelect', 'marked', 'speakers',
+        'summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openSpeakersEditor']) {
+        assert.equal(node(id).disabled, true, id);
+    }
+    for (const id of ['raw', 'timestamps']) assert.equal(node(id).disabled, false);
+    for (const id of ['summaryOptions', 'questionsOptions', 'speakersOptions']) assert.equal(node(id).hidden, true);
+    assert.equal(node('apiKeyHint').hidden, false);
+});
+
+test('saved API key and adding/removing a key update selections and editor visibility', () => {
+    const node = setupKeyOptions('sk-test');
+    const aiIds = ['optSummary', 'optQuestions', 'optCustom', 'modelSelect', 'marked', 'speakers'];
+    for (const id of aiIds) assert.equal(node(id).disabled, false, id);
+    assert.equal(node('apiKeyHint').hidden, true);
+    node('optSummary').checked = true;
+    node('optSummary').fire('change');
+    node('optQuestions').checked = true;
+    node('optQuestions').fire('change');
+    node('optCustom').checked = true;
+    node('speakers').checked = true;
+    node('speakers').fire('change');
+    for (const id of ['summaryOptions', 'questionsOptions', 'speakersOptions']) assert.equal(node(id).hidden, false);
+    for (const id of ['summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openSpeakersEditor']) {
+        assert.equal(node(id).disabled, false);
+    }
+    node('apiKey').value = ' ';
+    node('apiKey').fire('input');
+    for (const id of aiIds) assert.equal(node(id).disabled, true, id);
+    for (const id of ['optSummary', 'optQuestions', 'optCustom', 'speakers']) assert.equal(node(id).checked, false);
+    assert.equal(node('raw').checked, true);
+    for (const id of ['summaryOptions', 'questionsOptions', 'speakersOptions']) assert.equal(node(id).hidden, true);
+    for (const id of ['summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openSpeakersEditor']) {
+        assert.equal(node(id).disabled, true);
+    }
+    node('apiKey').value = 'sk-test';
+    node('apiKey').fire('change');
+    for (const id of aiIds) assert.equal(node(id).disabled, false, id);
+    for (const id of ['optSummary', 'optQuestions', 'optCustom']) assert.equal(node(id).checked, false);
+    assert.equal(node('apiKeyHint').hidden, true);
+});
+
+test('removing the key preserves timestamps but switches marked text to raw', () => {
+    const node = setupKeyOptions('sk-test');
+    node('timestamps').checked = true;
+    node('apiKey').value = '';
+    node('apiKey').fire('input');
+    assert.equal(node('timestamps').checked, true);
+    node('apiKey').value = 'sk-test';
+    node('apiKey').fire('input');
+    node('marked').checked = true;
+    node('apiKey').value = '';
+    node('apiKey').fire('input');
+    assert.equal(node('marked').checked, false);
+    assert.equal(node('raw').checked, true);
 });

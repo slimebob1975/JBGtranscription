@@ -22,7 +22,18 @@ class ProcessingOverlayTests(unittest.TestCase):
         html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
         css = (ROOT / 'static/styles/styles.css').read_text(encoding='utf-8')
         self.assertIn('id="retryDownload" onclick="retryDownloadResult()" hidden', html)
-        self.assertRegex(css, r'#retryDownload\[hidden\]\s*\{\s*display: none;')
+        self.assertRegex(css, r'#wrapper > button\[hidden\]\s*\{\s*display: none;')
+        self.assertLess(html.index('id="button"'), html.index('id="retryDownload"'))
+        self.assertLess(html.index('id="retryDownload"'), html.index('id="status"'))
+
+    def test_api_key_initial_markup(self):
+        html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
+        for field in ('optSummary', 'optQuestions', 'optCustom', 'modelSelect'):
+            self.assertIn(f'id="{field}" disabled', html)
+        for presentation in ('marked', 'speakers'):
+            self.assertIn(f'value="{presentation}" disabled', html)
+        self.assertIn('aria-describedby="apiKeyHint"', html)
+        self.assertIn('id="apiKeyHint"', html)
 
     @unittest.skipUnless(shutil.which('node'), 'Node.js is optional for GUI lifecycle tests')
     def test_javascript_lifecycle(self):

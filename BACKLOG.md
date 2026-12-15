@@ -122,6 +122,15 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Solved
 
+- [X] Apply the same API key presence check on page load and when the key
+  changes. Disable the model menu, all optional analyses and model-dependent
+  presentations without a key, clear selected AI options and return to raw
+  text if needed, hide their editors, but keep saved instructions. Explain
+  why the choices are unavailable; this does not validate the key with OpenAI.
+- [X] Place the manual download button in the upload button's position above
+  the status text once the job is complete; reloading the page restores the
+  initial upload view.
+
 - [X] Offer a manual repeat download of the completed DOCX after the
   automatic attempt, whether it succeeds or fails. Keep the job id and
   filename in page memory and reuse the existing in-memory encryption key

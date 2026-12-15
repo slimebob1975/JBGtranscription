@@ -689,6 +689,57 @@ fetch("/config")
     }
   });
 
+// A non-empty key enables model-dependent choices; it is not a validation
+// of the key with OpenAI. With no key, discard only selections, not prompts.
+function setUpApiKeyOptions() {
+    const apiKeyInput = document.getElementById("apiKey");
+    const summaryCheckbox = document.getElementById("optSummary");
+    const questionsCheckbox = document.getElementById("optQuestions");
+    const customCheckbox = document.getElementById("optCustom");
+    const checkboxes = [summaryCheckbox, questionsCheckbox, customCheckbox];
+    const modelFormatRadios = ["marked", "speakers"].map(
+        value => document.querySelector(`input[name="transcriptionFormat"][value="${value}"]`)
+    );
+    const rawFormatRadio = document.querySelector('input[name="transcriptionFormat"][value="raw"]');
+
+    const refresh = () => {
+        const hasKey = apiKeyInput.value.trim().length > 0;
+        document.getElementById("apiKeyHint").hidden = hasKey;
+        document.getElementById("modelSelect").disabled = !hasKey;
+        checkboxes.forEach(box => {
+            box.disabled = !hasKey;
+            if (!hasKey) box.checked = false;
+        });
+        modelFormatRadios.forEach(radio => {
+            radio.disabled = !hasKey;
+            if (!hasKey && radio.checked) rawFormatRadio.checked = true;
+        });
+
+        const summary = hasKey && summaryCheckbox.checked;
+        document.getElementById("summaryOptions").hidden = !summary;
+        document.getElementById("summaryStyle").disabled = !summary;
+        document.getElementById("openSummaryEditor").disabled = !summary;
+
+        const questions = hasKey && questionsCheckbox.checked;
+        document.getElementById("questionsOptions").hidden = !questions;
+        document.getElementById("openQuestionsEditor").disabled = !questions;
+
+        const chosen = document.querySelector('input[name="transcriptionFormat"]:checked');
+        const speakers = hasKey && chosen !== null && chosen.value === "speakers";
+        document.getElementById("speakersOptions").hidden = !speakers;
+        document.getElementById("openSpeakersEditor").disabled = !speakers;
+    };
+
+    apiKeyInput.addEventListener("input", refresh);
+    apiKeyInput.addEventListener("change", refresh);
+    summaryCheckbox.addEventListener("change", refresh);
+    questionsCheckbox.addEventListener("change", refresh);
+    document.querySelectorAll('input[name="transcriptionFormat"]').forEach(
+        radio => radio.addEventListener("change", refresh)
+    );
+    refresh();
+}
+
 document.addEventListener("DOMContentLoaded", () => {
     const savedKey = localStorage.getItem("openai_api_key");
     if (savedKey) {
@@ -708,63 +759,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    const apiKeyInput = document.getElementById("apiKey");
-    const checkboxes = [
-        document.getElementById("optSummary"),
-        document.getElementById("optQuestions"),
-        document.getElementById("optCustom"),
-    ];
-
-    // Marking suspected errors and identifying speakers are done by the
-    // language model, so those presentations need an API key. Raw text and
-    // timestamps do not.
-    const modelFormatRadios = ["marked", "speakers"].map(
-        value => document.querySelector(`input[name="transcriptionFormat"][value="${value}"]`)
-    );
-    const formatRadios = document.querySelectorAll('input[name="transcriptionFormat"]');
-    const rawFormatRadio = document.querySelector('input[name="transcriptionFormat"][value="raw"]');
-
-    // The Redigera link for the speaker instruction belongs to that presentation.
-    const refreshSpeakersOptions = () => {
-        const chosen = document.querySelector('input[name="transcriptionFormat"]:checked');
-        const show = chosen !== null && chosen.value === "speakers";
-        document.getElementById("speakersOptions").hidden = !show;
-        document.getElementById("openSpeakersEditor").disabled = !show;
-    };
-    formatRadios.forEach(radio => radio.addEventListener("change", refreshSpeakersOptions));
-
-    apiKeyInput.addEventListener("input", () => {
-        const hasKey = apiKeyInput.value.trim().length > 0;
-        checkboxes.forEach(cb => cb.disabled = !hasKey);
-        modelFormatRadios.forEach(radio => {
-            radio.disabled = !hasKey;
-            if (!hasKey && radio.checked) rawFormatRadio.checked = true;
-        });
-        refreshSpeakersOptions();
-    });
-
-    modelFormatRadios.forEach(radio => { radio.disabled = apiKeyInput.value.trim().length === 0; });
-    refreshSpeakersOptions();
-
-    // Summary checkbox: reveal the style choice and the editable instruction
-    const summaryCheckbox = document.getElementById("optSummary");
-    const summaryOptions = document.getElementById("summaryOptions");
-
-    summaryCheckbox.addEventListener("change", () => {
-        const show = summaryCheckbox.checked;
-        summaryOptions.hidden = !show;
-        document.getElementById("summaryStyle").disabled = !show;
-        document.getElementById("openSummaryEditor").disabled = !show;
-    });
-
-    // Follow-up questions: reveal the Redigera link when checked.
-    [["optQuestions", "questionsOptions", "openQuestionsEditor"]].forEach(([boxId, blockId, linkId]) => {
-        const box = document.getElementById(boxId);
-        box.addEventListener("change", () => {
-            document.getElementById(blockId).hidden = !box.checked;
-            document.getElementById(linkId).disabled = !box.checked;
-        });
-    });
+    setUpApiKeyOptions();
 
     setUpSummaryPromptEditor();
 
@@ -827,6 +822,9 @@ function stopProcessing() {
     processingTimer = null;
     processingActive = false;
     document.getElementById("spinner-container").hidden = true;
+    // Replace the upload button only once a job is known to be complete.
+    document.getElementById("button").hidden = completedResult !== null;
+    document.getElementById("retryDownload").hidden = completedResult === null;
     document.querySelectorAll("#wrapper fieldset").forEach(panel => {
         panel.inert = false;
         panel.removeAttribute("aria-busy");
@@ -1073,7 +1071,6 @@ async function attemptResultDownload(automatic) {
         button.textContent = "Försök ladda ner igen";
     } finally {
         button.disabled = false;
-        button.hidden = false;
     }
 }
 
