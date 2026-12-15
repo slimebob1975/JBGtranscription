@@ -18,6 +18,12 @@ class ProcessingOverlayTests(unittest.TestCase):
         self.assertIn('#spinner-container[hidden]', css)
         self.assertIn('prefers-reduced-motion: reduce', css)
 
+    def test_retry_download_markup(self):
+        html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
+        css = (ROOT / 'static/styles/styles.css').read_text(encoding='utf-8')
+        self.assertIn('id="retryDownload" onclick="retryDownloadResult()" hidden', html)
+        self.assertRegex(css, r'#retryDownload\[hidden\]\s*\{\s*display: none;')
+
     @unittest.skipUnless(shutil.which('node'), 'Node.js is optional for GUI lifecycle tests')
     def test_javascript_lifecycle(self):
         subprocess.run(['node', '--test', str(ROOT / 'tests/test_processing_overlay.js')],

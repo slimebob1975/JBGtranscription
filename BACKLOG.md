@@ -122,6 +122,14 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Solved
 
+- [X] Offer a manual repeat download of the completed DOCX after the
+  automatic attempt, whether it succeeds or fails. Keep the job id and
+  filename in page memory and reuse the existing in-memory encryption key
+  and download endpoint; do not upload, poll or transcribe again. Prevent
+  simultaneous download attempts and explain that reloading the page loses
+  the information required to retry. The existing age-based result retention
+  allows this without backend changes; the README now reflects that rule.
+
 - [X] Split `src/JBGtranscriber.py` (2 800 lines, one class with 85 methods)
   into seven mixin modules: prompt policy, language model, segmentation,
   speech to text, analyses, speakers and document. `JBGtranscriber.py` keeps

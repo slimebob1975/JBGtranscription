@@ -169,6 +169,11 @@ form button:disabled:hover {
     margin-right: auto;
 }
 
+/* The wrapper's button rule uses display: block, so honour hidden explicitly. */
+#retryDownload[hidden] {
+    display: none;
+}
+
 /* === Noggrannhet och motorval på samma rad === */
 .accuracy-row {
     display: flex;

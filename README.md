@@ -19,7 +19,7 @@ The completed transcription and selected analyses are assembled as a **Microsoft
 - 🧩 Separate Word headings for each available output section
 - 🧱 Convert AI Markdown-style structure to native Word headings, lists and text formatting
 - 🟨 Show suspected transcription errors with Word highlighting instead of `[FEL?]` control tags
-- ⬇️ Automatically download the DOCX when transcription and selected analyses are complete
+- ⬇️ Automatically download the DOCX when transcription and selected analyses are complete, with a manual download/retry button
 - 🔑 Enter an OpenAI API key in the browser; it is not persisted server-side
 - 🔒 Optional client-side encryption of the uploaded audio file
 - 🔐 AES-256-GCM encryption of the server-side DOCX result when encryption is enabled
@@ -56,13 +56,13 @@ When encryption is enabled, the complete DOCX package is first generated in a `B
 results/intervju_a1b2c3d4-e5f6-47a8-9012-3456789abcde.docx.encrypted
 ```
 
-That file is **not** a readable Word document while it is on disk. When the job is complete, the browser automatically requests the result. The server decrypts the encrypted bytes only in memory and streams them back with the normal client filename:
+That file is **not** a readable Word document while it is on disk. When the job is complete, the browser automatically requests the result. The server decrypts the encrypted bytes only in memory and returns them with the normal client filename:
 
 ```plaintext
 intervju_a1b2c3d4-e5f6-47a8-9012-3456789abcde.docx
 ```
 
-After the HTTP response has finished streaming, the server-side result file is deleted. If encryption is disabled, the temporary server-side result is a normal `.docx` file and is likewise deleted after it has been streamed.
+The server-side result is kept for repeated downloads until the age-based cleanup (`JBG_RETENTION_HOURS`, 24 hours by default). If encryption is disabled, the temporary server-side result is a normal `.docx` file and follows the same retention rule.
 
 > **Strict encrypted-at-rest operation:** set `ENCRYPTION_IS_OPTIONAL=0`. The GUI then forces encryption and the backend rejects upload requests that omit the encryption key. With this configuration, neither the uploaded audio nor the generated DOCX is stored as plaintext on server disk. Plaintext necessarily exists transiently in process memory while transcription, analysis, DOCX generation and download are performed.
 
@@ -169,7 +169,8 @@ Then open:
 4. Select the desired analysis options.
 5. Click **Ladda upp**.
 6. Follow the processing status in the GUI.
-7. When transcription and all selected analyses are complete, the `.docx` file is downloaded automatically.
+7. When transcription and all selected analyses are complete, the browser starts downloading the `.docx` file automatically.
+8. If you cannot find the document, choose **Ladda ner igen**. If the automatic download fails, choose **Försök ladda ner igen**. Neither action uploads the audio or runs the transcription or analyses again. The same result and filename are requested, and with encryption enabled the same in-memory encryption key is sent. Keep the page open: reloading or closing it loses the completed job's information and the key. A repeat download is possible only while the result is still available on the server.
 
 The transcription text itself is never inserted into the GUI.
 
@@ -186,8 +187,8 @@ The web interface can encrypt the uploaded audio and the generated DOCX result w
 5. After transcription and all requested analyses, `python-docx` builds the Word package in an in-memory `BytesIO` stream.
 6. The in-memory DOCX bytes are encrypted with AES-256-GCM before being written to the `results/` directory. No plaintext DOCX temporary file is created in encrypted mode.
 7. When processing is complete, the frontend automatically calls the download endpoint. The encryption key is sent in POST form data rather than in the URL.
-8. The server decrypts the result **in memory** and streams a normal `.docx` response to the browser.
-9. After the response has finished streaming, the server deletes the stored result file.
+8. The server decrypts the result **in memory** and returns a normal `.docx` response to the browser.
+9. The stored result remains encrypted and can be requested again until the age-based cleanup deletes it.
 10. The temporary uploaded audio file is also deleted after processing.
 
 ### What the result document contains
@@ -630,7 +631,7 @@ The default is 1024 MB. The page refuses a larger file before uploading it, and 
 JBG_RETENTION_HOURS=24
 ```
 
-The default is 24 hours. The cleanup runs when the application starts and then once an hour. It only matters for files that normal processing did not remove: an upload whose job was cut short by a restart, or a result that was never downloaded.
+The default is 24 hours. The cleanup runs when the application starts and then once an hour. It applies to uploads left behind by interrupted jobs and all stored results, including results that have already been downloaded.
 
 The value must be a whole number of hours. A value below 3 is raised to 3, since a job may run for up to two hours (`--timeout 7200` in `startup.sh`) and its upload must not be deleted while it is still being transcribed. If a result should remain downloadable longer, for example over a weekend, raise the value.
 
@@ -761,7 +762,7 @@ az webapp up --name jbg-transkribering --resource-group jbg-rg --sku B1 --runtim
 az webapp config set --name jbg-transkribering --resource-group jbg-rg --startup-file startup.sh
 ```
 
-The application uses its local `results/` directory as temporary result storage while a completed DOCX is waiting to be downloaded. In encrypted mode those files contain AES-GCM ciphertext rather than a readable Word package. Files are deleted after their download response has finished streaming. Files left behind by interrupted jobs or failed downloads are deleted once they are older than `JBG_RETENTION_HOURS` (24 hours by default).
+The application uses its local `results/` directory as temporary result storage while a completed DOCX is waiting to be downloaded. In encrypted mode those files contain AES-GCM ciphertext rather than a readable Word package. Results remain available for repeat downloads and are deleted by the age-based cleanup once they are older than `JBG_RETENTION_HOURS` (24 hours by default).
 
 ---
 
@@ -772,11 +773,11 @@ The application uses its local `results/` directory as temporary result storage 
 - With encryption enabled, the DOCX is generated in memory and only AES-GCM ciphertext is stored in `results/`.
 - The result is decrypted only to an in-memory stream for download.
 - The encryption key is not included in status URLs; the download request sends it as POST form data.
-- The AES key exists only in the current browser page session. Reloading or closing the page before the automatic download loses that key; an encrypted result left on the server would then require cleanup rather than recovery through the GUI.
-- The stored result file is deleted after the download response has finished streaming.
+- The AES key and completed job information exist only in the current browser page session. Reloading or closing the page loses them, even after the first download, so another download through the GUI is no longer possible.
+- The stored result file is retained for retries until the age-based cleanup deletes it.
 - A server cannot reliably know that the browser ultimately saved a file to the user's filesystem; it can only know that the full HTTP response was delivered.
 - With encryption off, transcriptions are kept in clear text in `cache/` for `JBG_CACHE_RETENTION_HOURS` (24 hours by default), so that the same file can be analysed again without a new transcription. With encryption on, nothing is cached.
-- Interrupted processing or failed downloads can leave files in `uploads/` or `results/`. The application deletes them once they are older than `JBG_RETENTION_HOURS` (24 hours by default), so such a file can stay on disk for up to that long plus one hour.
+- Interrupted processing can leave files in `uploads/`, and completed results remain in `results/` even after a successful download. The application deletes them once they are older than `JBG_RETENTION_HOURS` (24 hours by default), so such a file can stay on disk for up to that long plus one hour.
 - Set `ENCRYPTION_IS_OPTIONAL=0` when plaintext server-side result files must never be permitted by application configuration.
 - The OpenAI API key is not intentionally stored server-side.
 
@@ -784,7 +785,7 @@ The application uses its local `results/` directory as temporary result storage 
 
 ## 🧼 Cleanup
 
-Normal successful web runs delete the temporary uploaded audio and remove the result file after it has been streamed to the browser. A failed job also deletes its upload. Files left behind by a restart mid-job or a result that was never downloaded are removed by the built-in cleanup once they are older than `JBG_RETENTION_HOURS`; see *Retention of files left on the server*.
+Normal successful web runs delete the temporary uploaded audio. A failed job also deletes its upload. All stored results, whether downloaded or not, and uploads left behind by a restart mid-job are removed by the built-in cleanup once they are older than `JBG_RETENTION_HOURS`; see *Retention of files left on the server*.
 
 To empty the folders by hand, for example on a development machine, stop the application first so that no active job is affected. In PowerShell:
 

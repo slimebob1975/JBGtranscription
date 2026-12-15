@@ -787,6 +787,11 @@ document.addEventListener("DOMContentLoaded", () => {
 let processingTimer = null;
 let processingActive = false;
 
+// Only a completed job can be downloaded again. The id, filename and existing
+// encryption key stay in this page's memory, never in localStorage. The key
+// is sent to the server only in POST form data, as before.
+let completedResult = null;
+
 function updateProcessingStatus(message) {
     const detail = document.getElementById("processingDetail");
     if (detail.textContent !== message) detail.textContent = message;
@@ -799,6 +804,8 @@ function startProcessing() {
     const label = accuracy.selectedOptions[0]?.textContent || accuracy.value;
     document.getElementById("processingAccuracy").textContent =
         `Vald noggrannhet: ${label}`;
+    completedResult = null;
+    document.getElementById("retryDownload").hidden = true;
     document.getElementById("status").textContent = "";
     document.getElementById("spinner-container").hidden = false;
     document.querySelectorAll("#wrapper fieldset").forEach(panel => {
@@ -996,8 +1003,8 @@ async function uploadFile() {
 function describeDownloadFailure(error) {
     const status = error && error.status;
     if (!status) {
-        // No response at all: the request never completed.
-        return " (ingen kontakt med servern).";
+        // The request or response body did not complete successfully.
+        return " (nedladdningen kunde inte slutföras).";
     }
     const reasons = {
         400: "nyckeln för kryptering saknades",
@@ -1029,7 +1036,7 @@ async function downloadResult(file_id, filename) {
         throw error;
     }
 
-    // The server decrypts encrypted results only in memory and streams the DOCX.
+    // The server decrypts encrypted results only in memory and returns the DOCX.
     const blob = await response.blob();
     const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -1040,6 +1047,40 @@ async function downloadResult(file_id, filename) {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+}
+
+// The same download attempt serves both the automatic and manual paths.
+async function attemptResultDownload(automatic) {
+    const button = document.getElementById("retryDownload");
+    const status = document.getElementById("status");
+    if (!completedResult || button.disabled) return;
+
+    button.disabled = true;
+    status.textContent = "Hämtar resultatfilen…";
+    try {
+        await downloadResult(completedResult.fileId, completedResult.filename);
+        status.textContent = "Transkribering och analys avslutad. Nedladdningen har startats. "
+            + "Om du inte hittar dokumentet kan du ladda ner det igen. Ladda inte om sidan.";
+        button.textContent = "Ladda ner igen";
+    } catch (err) {
+        status.textContent = "Resultatet är klart, men "
+            + (automatic ? "den automatiska nedladdningen" : "nedladdningen")
+            + " misslyckades" + describeDownloadFailure(err)
+            + (err && err.status === 404
+                ? " Resultatfilen kan ha tagits bort vid den tidsstyrda städningen."
+                : " Du kan försöka igen utan att transkribera på nytt så länge resultatfilen finns kvar.")
+            + " Ladda inte om sidan – då förloras informationen som behövs för en ny nedladdning.";
+        button.textContent = "Försök ladda ner igen";
+    } finally {
+        button.disabled = false;
+        button.hidden = false;
+    }
+}
+
+async function retryDownloadResult() {
+    // No second upload, status request or simultaneous download.
+    if (processingActive) return;
+    await attemptResultDownload(false);
 }
 
 // Await each status request and the download; never overlap requests.
@@ -1078,17 +1119,9 @@ async function checkStatus(file_id) {
             updateProcessingStatus(result.status || "Transkribering pågår…");
             continue;
         }
+        completedResult = { fileId: file_id, filename: result.download_filename };
         updateProcessingStatus("Hämtar resultatfilen…");
-        try {
-            await downloadResult(file_id, result.download_filename);
-            document.getElementById("status").textContent =
-                "Transkribering och analys avslutad. DOCX-fil laddas ner automatiskt.";
-        } catch (err) {
-            document.getElementById("status").textContent =
-                "Resultatet är klart, men den automatiska nedladdningen misslyckades"
-                + describeDownloadFailure(err)
-                + " Den krypterade resultatfilen behålls till den tidsstyrda städningen. Ladda inte om sidan – då kan krypteringsnyckeln i minnet gå förlorad.";
-        }
+        await attemptResultDownload(true);
         return;
     }
 }
