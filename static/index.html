@@ -23,7 +23,14 @@
         <fieldset class="settings-panel" id="upload-options">
             <legend><h4>Ladda upp din ljudfil</h4></legend>
             <div class="upload-row">
-            <input type="file" id="audioFile" aria-describedby="fileRequirements fileFeedback" accept=".mp3,.m4a,.wav,.aac,.flac,.ogg" title="Ladda upp en ljudfil: mp3, m4a, wav, aac, flac eller ogg">
+            <div class="file-picker">
+                <input type="file" id="audioFile" class="file-picker-input" aria-label="Välj ljudfil" aria-describedby="fileSizeDisplay fileRequirements fileFeedback" accept=".mp3,.m4a,.wav,.aac,.flac,.ogg" title="Ladda upp en ljudfil: mp3, m4a, wav, aac, flac eller ogg">
+                <label for="audioFile" class="file-picker-label">
+                    <span class="file-picker-button">Välj fil</span>
+                    <span id="fileNameDisplay" class="file-picker-name">Ingen fil vald</span>
+                    <span id="fileSizeDisplay" class="file-picker-size" hidden></span>
+                </label>
+            </div>
             <label id="encryptionLabel" title="Ljudfilen och det färdiga dokumentet sparas krypterade på servern. Rekommenderas.">
                 <input type="checkbox" id="enableEncryption" checked> Kryptering
             </label>

@@ -859,8 +859,13 @@ function refreshFileInfo(showMissing = false) {
 
     const feedback = document.getElementById("fileFeedback");
     const error = file || showMissing ? validateAudioFile(file) : "";
-    const details = file ? `${file.name} · ${formatAudioSize(file.size)}` : "";
-    feedback.textContent = [details, error].filter(Boolean).join(" – ");
+    const filename = document.getElementById("fileNameDisplay");
+    filename.textContent = file ? file.name : "Ingen fil vald";
+    filename.title = file ? file.name : "";
+    const size = document.getElementById("fileSizeDisplay");
+    size.textContent = file ? `(${formatAudioSize(file.size)})` : "";
+    size.hidden = !file;
+    feedback.textContent = error;
     feedback.hidden = !feedback.textContent;
     feedback.setAttribute("data-kind", error ? "error" : "info");
     if (error) input.setAttribute("aria-invalid", "true");

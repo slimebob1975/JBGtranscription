@@ -252,13 +252,75 @@ form button:disabled:hover {
     margin-bottom: 0.5rem;
 }
 
-.upload-row input[type="file"] {
-    margin-bottom: 0;
-    /* At the full font size the file selector is about 300 px wide, more
-       than a panel on a narrow phone. Let it shrink to the panel; the browser
-       then shortens the "no file chosen" text. */
+/* Keep the real file input keyboard-accessible while displaying the selected
+   name and size together, without the browser's duplicate filename. */
+.file-picker {
+    position: relative;
+    flex: 1 1 16rem;
     min-width: 0;
     max-width: 100%;
+}
+
+.file-picker-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+.file-picker-label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.file-picker-button {
+    flex: none;
+    padding: 0.15rem 0.5rem;
+    border: 1px solid #888;
+    border-radius: 4px;
+    background: #f0f0f0;
+    color: #333;
+    white-space: nowrap;
+}
+
+.file-picker-input:not(:disabled) + .file-picker-label:hover .file-picker-button {
+    background: #e4e4e4;
+}
+
+.file-picker-input:focus-visible + .file-picker-label .file-picker-button {
+    outline: 2px solid #005293;
+    outline-offset: 2px;
+}
+
+.file-picker-input:disabled + .file-picker-label {
+    cursor: default;
+    opacity: 0.7;
+}
+
+.file-picker-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.file-picker-size {
+    flex: none;
+    white-space: nowrap;
+    color: #555;
+    font-size: 0.85rem;
+}
+
+.file-picker-size[hidden] {
+    display: none;
 }
 
 #encryptionLabel {

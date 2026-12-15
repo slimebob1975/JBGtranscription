@@ -46,8 +46,16 @@ class ProcessingOverlayTests(unittest.TestCase):
     def test_file_information_and_status_markup(self):
         html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
         css = (ROOT / 'static/styles/styles.css').read_text(encoding='utf-8')
-        self.assertIn('aria-describedby="fileRequirements fileFeedback"', html)
+        self.assertIn('aria-describedby="fileSizeDisplay fileRequirements fileFeedback"', html)
         self.assertIn('id="fileFeedback" class="file-info" role="status" hidden', html)
+        self.assertIn('type="file" id="audioFile"', html)
+        self.assertIn('for="audioFile" class="file-picker-label"', html)
+        self.assertIn('id="fileNameDisplay" class="file-picker-name"', html)
+        self.assertIn('id="fileSizeDisplay" class="file-picker-size" hidden', html)
+        self.assertLess(html.index('id="fileNameDisplay"'), html.index('id="fileSizeDisplay"'))
+        self.assertLess(html.index('id="fileSizeDisplay"'), html.index('id="fileRequirements"'))
+        self.assertIn('.file-picker-input:focus-visible', css)
+        self.assertIn('.file-picker-size[hidden]', css)
         self.assertIn('id="status" role="status" hidden', html)
         for kind in ('success', 'warning', 'error'):
             self.assertIn(f'#status[data-kind="{kind}"]', css)

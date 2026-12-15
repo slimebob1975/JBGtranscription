@@ -500,8 +500,12 @@ test('file details use configured formats and size limit and accept uppercase ex
     s.node('audioFile').files = [{ name: 'Intervju.M4A', size: 25.5 * 1024 * 1024 }];
     s.refreshFile();
     assert.match(s.node('fileRequirements').textContent, /wav, m4a.*25,5 MB/);
-    assert.equal(s.node('fileFeedback').textContent, 'Intervju.M4A · 25,5 MB');
-    assert.equal(s.node('fileFeedback').hidden, false);
+    assert.equal(s.node('fileNameDisplay').textContent, 'Intervju.M4A');
+    assert.equal(s.node('fileNameDisplay').title, 'Intervju.M4A');
+    assert.equal(s.node('fileSizeDisplay').textContent, '(25,5 MB)');
+    assert.equal(s.node('fileSizeDisplay').hidden, false);
+    assert.equal(s.node('fileFeedback').textContent, '');
+    assert.equal(s.node('fileFeedback').hidden, true);
     assert.equal(s.node('fileFeedback').attrs['data-kind'], 'info');
     assert.equal(s.node('audioFile').attrs['aria-invalid'], undefined);
     assert.equal(s.node('button').disabled, false);
@@ -518,6 +522,9 @@ test('invalid file is identified before upload and replacing or clearing it remo
         s.node('audioFile').files = [file];
         s.refreshFile();
         assert.match(s.node('fileFeedback').textContent, expected);
+        assert.equal(s.node('fileNameDisplay').textContent, file.name);
+        assert.equal(s.node('fileSizeDisplay').hidden, false);
+        assert.ok(!s.node('fileFeedback').textContent.includes(file.name));
         assert.equal(s.node('fileFeedback').attrs['data-kind'], 'error');
         assert.equal(s.node('audioFile').attrs['aria-invalid'], 'true');
         assert.equal(s.node('button').disabled, true);
@@ -532,6 +539,10 @@ test('invalid file is identified before upload and replacing or clearing it remo
     s.node('audioFile').files = [];
     s.refreshFile();
     assert.equal(s.node('fileFeedback').hidden, true);
+    assert.equal(s.node('fileNameDisplay').textContent, 'Ingen fil vald');
+    assert.equal(s.node('fileNameDisplay').title, '');
+    assert.equal(s.node('fileSizeDisplay').textContent, '');
+    assert.equal(s.node('fileSizeDisplay').hidden, true);
     assert.equal(s.node('button').disabled, false);
 });
 
