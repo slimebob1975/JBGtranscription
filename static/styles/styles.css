@@ -114,10 +114,52 @@ form button:disabled:hover {
 
 /* === Statusfält och val === */
 #status {
-    margin: 1rem 0;
-    font-weight: bold;
-    /* color: #2979be; */ /* Tidigare */
-    color: #005293;
+    box-sizing: border-box;
+    margin: 0.75rem 0 1rem;
+    padding: 0.75rem 1rem;
+    border-left: 4px solid #005293;
+    border-radius: 4px;
+    background: #edf3fa;
+    color: #17466c;
+    overflow-wrap: anywhere;
+}
+
+#status[data-kind="success"] {
+    border-left-color: #297444;
+    background: #edf7ee;
+    color: #245c35;
+}
+
+#status[data-kind="warning"] {
+    border-left-color: #a66a13;
+    background: #fff6e5;
+    color: #70480e;
+}
+
+#status[data-kind="error"] {
+    border-left-color: #a52e32;
+    background: #fcebeb;
+    color: #862529;
+}
+
+#status[hidden] {
+    display: none;
+}
+
+.file-info {
+    margin: 0.35rem 0 0;
+    font-size: 0.85rem;
+    color: #555;
+    overflow-wrap: anywhere;
+}
+
+#fileFeedback[data-kind="error"] {
+    color: #862529;
+    font-weight: 600;
+}
+
+#fileFeedback[hidden] {
+    display: none;
 }
 
 #modelSelect {

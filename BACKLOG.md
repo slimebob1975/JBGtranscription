@@ -122,6 +122,13 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Solved
 
+- [X] Show the allowed audio formats and upload limit, selected file name and
+  size. Validate the selected file immediately and again at upload; use inline
+  Swedish messages instead of validation popups and prevent invalid selections
+  from starting a job. Combine file validity with the existing custom-analysis
+  guard and one-job-per-page lock. Distinguish successful, warning, error and
+  informational result statuses visually without changing backend behaviour.
+
 - [X] Give the custom analysis the same selection and editing interaction as
   the other analyses. Checking the box reveals its editing link without
   opening the dialog. Show the applied saved instruction's name, or whether

@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../static/javascript/script.js'), 'utf8');
 const lifecycle = source.slice(source.indexOf('// The timer covers preparation'));
+const fileHelpers = source.slice(source.indexOf('function formatFileNumber('), source.indexOf('function updateProcessingStatus('));
 
 function setup(responses, { encrypted = false, missingFile = false, cryptoFailure = false } = {}) {
     const nodes = new Map();
@@ -59,7 +60,7 @@ function setup(responses, { encrypted = false, missingFile = false, cryptoFailur
         },
     });
     vm.runInContext(lifecycle, context);
-    return { node, panel, calls, timers, alerts, filenames, context, retry: () => vm.runInContext('retryDownloadResult()', context), upload: () => vm.runInContext('uploadFile()', context),
+    return { node, panel, calls, timers, alerts, filenames, context, refreshFile: () => vm.runInContext('refreshFileInfo()', context), retry: () => vm.runInContext('retryDownloadResult()', context), upload: () => vm.runInContext('uploadFile()', context),
         tick: ms => { now += ms; for (const fn of timers.values()) fn(); }, downloads: () => downloads };
 }
 const uploaded = () => ({ status: 200, data: { file_id: 'job' } });
@@ -99,13 +100,17 @@ test('overlay, elapsed time, live status, duplicate submission, encrypted downlo
     assert.equal(s.node('retryDownload').hidden, false);
     assert.equal(s.node('button').hidden, true);
     assert.equal(s.node('retryDownload').textContent, 'Ladda ner igen');
+    assert.equal(s.node('status').attrs['data-kind'], 'success');
 });
 test('validation does not start overlay', async () => {
     const s = setup([], { missingFile: true }); await s.upload();
     await s.retry();
     assert.equal(s.node('retryDownload').hidden, true);
     assert.equal(s.node('button').hidden, false);
-    assert.equal(s.alerts.length, 1); assert.equal(s.calls.length, 0);
+    assert.equal(s.alerts.length, 0); assert.equal(s.calls.length, 0);
+    assert.equal(s.node('fileFeedback').textContent, 'Välj en ljudfil.');
+    assert.equal(s.node('fileFeedback').attrs['data-kind'], 'error');
+    assert.equal(s.node('audioFile').attrs['aria-invalid'], 'true');
     assert.equal(s.node('spinner-container').hidden, true); assert.equal(s.timers.size, 0);
 });
 for (const [name, responses, opts, expected] of [
@@ -119,6 +124,9 @@ for (const [name, responses, opts, expected] of [
 ]) test(name, async () => {
     const s = setup(responses, opts); await s.upload(); clean(s);
     assert.match(s.node('status').textContent, expected); assert.equal(s.downloads(), 0);
+    assert.equal(s.node('status').hidden, false);
+    assert.equal(s.node('status').attrs['data-kind'],
+        name === 'upload HTTP error' || name === 'status HTTP error' ? 'error' : 'warning');
     assert.equal(s.node('retryDownload').hidden, name !== 'download HTTP error');
     assert.equal(s.node('button').hidden, name === 'download HTTP error');
     if (name !== 'download HTTP error') {
@@ -159,6 +167,7 @@ test('manual repeat after success prevents concurrent downloads, then allows ano
     const repeat = s.retry();
     assert.equal(s.node('retryDownload').disabled, true);
     assert.match(s.node('status').textContent, /Hämtar/);
+    assert.equal(s.node('status').attrs['data-kind'], 'info');
     await s.retry();
     assert.equal(s.calls.length, 4);
     release(); await repeat;
@@ -225,7 +234,7 @@ function setupKeyOptions(key = '', customPromptText = '') {
     } });
     const setupSource = source.slice(source.indexOf('function matchingCustomPromptName('),
         source.indexOf('document.addEventListener("DOMContentLoaded"'));
-    vm.runInContext(setupSource + '\nsetUpApiKeyOptions();', context);
+    vm.runInContext(fileHelpers + setupSource + '\nsetUpApiKeyOptions();', context);
     return node;
 }
 
@@ -317,7 +326,7 @@ function setupCustomEditor(savedText = '', savedList = [], savedName = '') {
     const editorSource = source.slice(0, source.indexOf('fetch("/config")'));
     const refreshSource = source.slice(source.indexOf('function matchingCustomPromptName('),
         source.indexOf('function setUpApiKeyOptions()'));
-    vm.runInContext(editorSource + refreshSource + '\ncustomPromptText = readStored(CUSTOM_PROMPT_STORAGE_KEY).trim(); customPromptName = readStored(CUSTOM_PROMPT_NAME_STORAGE_KEY);'
+    vm.runInContext(editorSource + refreshSource + fileHelpers + '\ncustomPromptText = readStored(CUSTOM_PROMPT_STORAGE_KEY).trim(); customPromptName = readStored(CUSTOM_PROMPT_NAME_STORAGE_KEY);'
         + '\nsetUpPromptEditorDialog(); setUpCustomAnalysis();', context);
     const checkbox = node('optCustom');
     const link = node('openCustomEditor');
@@ -481,5 +490,78 @@ test('upload does not start when custom analysis is selected with no instruction
     s.node('optCustom').checked = true;
     await s.upload();
     assert.equal(s.calls.length, 0);
+    assert.equal(s.node('spinner-container').hidden, true);
+});
+
+test('file details use configured formats and size limit and accept uppercase extensions', () => {
+    const s = setup([]);
+    s.context.supportedAudioExtensions = ['.wav', '.m4a'];
+    s.context.maxUploadMb = 25.5;
+    s.node('audioFile').files = [{ name: 'Intervju.M4A', size: 25.5 * 1024 * 1024 }];
+    s.refreshFile();
+    assert.match(s.node('fileRequirements').textContent, /wav, m4a.*25,5 MB/);
+    assert.equal(s.node('fileFeedback').textContent, 'Intervju.M4A · 25,5 MB');
+    assert.equal(s.node('fileFeedback').hidden, false);
+    assert.equal(s.node('fileFeedback').attrs['data-kind'], 'info');
+    assert.equal(s.node('audioFile').attrs['aria-invalid'], undefined);
+    assert.equal(s.node('button').disabled, false);
+});
+
+test('invalid file is identified before upload and replacing or clearing it removes the error', async () => {
+    const s = setup([]);
+    s.context.maxUploadMb = 1;
+    for (const [file, expected] of [
+        [{ name: 'text.txt', size: 50 }, /Filformatet stöds inte/],
+        [{ name: 'tom.wav', size: 0 }, /Ljudfilen är tom/],
+        [{ name: 'stor.wav', size: 1024 * 1024 + 1 }, /större än/],
+    ]) {
+        s.node('audioFile').files = [file];
+        s.refreshFile();
+        assert.match(s.node('fileFeedback').textContent, expected);
+        assert.equal(s.node('fileFeedback').attrs['data-kind'], 'error');
+        assert.equal(s.node('audioFile').attrs['aria-invalid'], 'true');
+        assert.equal(s.node('button').disabled, true);
+        await s.upload();
+        assert.equal(s.calls.length, 0);
+    }
+    s.node('audioFile').files = [{ name: 'grans.wav', size: 1024 * 1024 }];
+    s.refreshFile();
+    assert.equal(s.node('button').disabled, false);
+    assert.equal(s.node('fileFeedback').attrs['data-kind'], 'info');
+    assert.equal(s.node('audioFile').attrs['aria-invalid'], undefined);
+    s.node('audioFile').files = [];
+    s.refreshFile();
+    assert.equal(s.node('fileFeedback').hidden, true);
+    assert.equal(s.node('button').disabled, false);
+});
+
+test('file validation combines custom prompt and existing one-job lock', () => {
+    const s = setup([]);
+    s.node('audioFile').files = [{ name: 'wrong.txt', size: 100 }];
+    s.node('optCustom').checked = true;
+    s.refreshFile();
+    assert.equal(s.node('button').disabled, true);
+    s.context.customPromptText = 'Lista beslut';
+    s.refreshFile();
+    assert.equal(s.node('button').disabled, true);
+    s.node('audioFile').files = [{ name: 'ok.wav', size: 100 }];
+    s.context.customPromptText = '';
+    s.refreshFile();
+    assert.equal(s.node('button').disabled, true);
+    s.node('optCustom').checked = false;
+    s.refreshFile();
+    assert.equal(s.node('button').disabled, false);
+    s.node('audioFile').disabled = true;
+    s.refreshFile();
+    assert.equal(s.node('button').disabled, true);
+});
+
+test('upload rechecks a file even without a selection change event', async () => {
+    const s = setup([]);
+    s.node('audioFile').files = [{ name: 'wrong.txt', size: 100 }];
+    await s.upload();
+    assert.match(s.node('fileFeedback').textContent, /Filformatet stöds inte/);
+    assert.equal(s.calls.length, 0);
+    assert.equal(s.node('button').disabled, true);
     assert.equal(s.node('spinner-container').hidden, true);
 });

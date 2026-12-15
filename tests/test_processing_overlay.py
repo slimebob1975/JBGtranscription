@@ -43,6 +43,15 @@ class ProcessingOverlayTests(unittest.TestCase):
         self.assertIn('id="customAnalysisLabel">Anpassad: Ingen instruktion vald', html)
         self.assertIn('id="customPromptWarning" class="summary-prompt-state" role="status" hidden', html)
 
+    def test_file_information_and_status_markup(self):
+        html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
+        css = (ROOT / 'static/styles/styles.css').read_text(encoding='utf-8')
+        self.assertIn('aria-describedby="fileRequirements fileFeedback"', html)
+        self.assertIn('id="fileFeedback" class="file-info" role="status" hidden', html)
+        self.assertIn('id="status" role="status" hidden', html)
+        for kind in ('success', 'warning', 'error'):
+            self.assertIn(f'#status[data-kind="{kind}"]', css)
+
     @unittest.skipUnless(shutil.which('node'), 'Node.js is optional for GUI lifecycle tests')
     def test_javascript_lifecycle(self):
         subprocess.run(['node', '--test', str(ROOT / 'tests/test_processing_overlay.js')],

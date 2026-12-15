@@ -679,6 +679,7 @@ fetch("/config")
     if (data.max_upload_mb > 0) {
       maxUploadMb = data.max_upload_mb;
     }
+    refreshFileInfo();
     fillModelMenu(data.models, data.default_model);
     const checkbox = document.getElementById('enableEncryption');
     if (data.encryption_is_optional === "1") {
@@ -712,8 +713,7 @@ function refreshCustomOptions() {
     // An empty selection is allowed for editing, but not for submission.
     const missing = checkbox.checked && !customPromptText;
     document.getElementById("customPromptWarning").hidden = !missing;
-    // The disabled file input also records the existing one-job-per-page lock.
-    document.getElementById("button").disabled = document.getElementById("audioFile").disabled || missing;
+    refreshUploadAvailability();
 }
 
 // A non-empty key enables model-dependent choices; it is not a validation
@@ -788,6 +788,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     setUpApiKeyOptions();
+    document.getElementById("audioFile").addEventListener("change", () => refreshFileInfo());
+    refreshFileInfo();
 
     setUpSummaryPromptEditor();
 
@@ -815,6 +817,65 @@ let processingActive = false;
 // is sent to the server only in POST form data, as before.
 let completedResult = null;
 
+// File selection and upload use the same local checks. The server still
+// checks the upload; an approved extension does not prove valid audio.
+function formatFileNumber(number) {
+    return number.toLocaleString("sv-SE", { maximumFractionDigits: 1 });
+}
+
+function formatAudioSize(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${formatFileNumber(bytes / 1024)} kB`;
+    return `${formatFileNumber(bytes / (1024 * 1024))} MB`;
+}
+
+function validateAudioFile(file) {
+    if (!file) return "Välj en ljudfil.";
+    // MIME types reported by browsers vary, so check the extension instead.
+    const dot = file.name.lastIndexOf(".");
+    const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
+    if (!supportedAudioExtensions.includes(extension)) return "Filformatet stöds inte.";
+    if (file.size === 0) return "Ljudfilen är tom.";
+    if (file.size > maxUploadMb * 1024 * 1024) return "Filen är större än den maximalt tillåtna filstorleken.";
+    return "";
+}
+
+function refreshUploadAvailability() {
+    const input = document.getElementById("audioFile");
+    const file = input.files?.[0];
+    const missingCustomPrompt = document.getElementById("optCustom").checked && !customPromptText.trim();
+    // The disabled file input also records the existing one-job-per-page lock.
+    document.getElementById("button").disabled =
+        input.disabled || missingCustomPrompt || Boolean(file && validateAudioFile(file));
+}
+
+function refreshFileInfo(showMissing = false) {
+    const input = document.getElementById("audioFile");
+    const file = input.files?.[0];
+    const allowed = supportedAudioExtensions.map(ext => ext.slice(1)).join(", ");
+    document.getElementById("fileRequirements").textContent =
+        `Tillåtna format: ${allowed}. Maximal filstorlek: ${formatFileNumber(maxUploadMb)} MB.`;
+    input.title = `Ladda upp en ljudfil: ${allowed}`;
+
+    const feedback = document.getElementById("fileFeedback");
+    const error = file || showMissing ? validateAudioFile(file) : "";
+    const details = file ? `${file.name} · ${formatAudioSize(file.size)}` : "";
+    feedback.textContent = [details, error].filter(Boolean).join(" – ");
+    feedback.hidden = !feedback.textContent;
+    feedback.setAttribute("data-kind", error ? "error" : "info");
+    if (error) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+
+    refreshUploadAvailability();
+}
+
+function setStatus(kind, message = "") {
+    const status = document.getElementById("status");
+    status.textContent = message;
+    status.hidden = !message;
+    status.setAttribute("data-kind", kind);
+}
+
 function updateProcessingStatus(message) {
     const detail = document.getElementById("processingDetail");
     if (detail.textContent !== message) detail.textContent = message;
@@ -829,7 +890,7 @@ function startProcessing() {
         `Vald noggrannhet: ${label}`;
     completedResult = null;
     document.getElementById("retryDownload").hidden = true;
-    document.getElementById("status").textContent = "";
+    setStatus("info");
     document.getElementById("spinner-container").hidden = false;
     document.querySelectorAll("#wrapper fieldset").forEach(panel => {
         panel.inert = true;
@@ -864,26 +925,10 @@ async function uploadFile() {
     if (processingActive || document.getElementById("button").disabled) return;
     if (document.getElementById("optCustom").checked && !customPromptText.trim()) return;
 
-    // Take care of data
     const fileInput = document.getElementById("audioFile");
-    if (fileInput.files.length === 0) {
-        alert("Please select a file.");
-        return;
-    }
-
-    const file = fileInput.files[0];
-    // By extension rather than by file.type: browsers report m4a and wav under
-    // several different MIME types, and sometimes none at all.
-    const dot = file.name.lastIndexOf(".");
-    const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
-    if (!supportedAudioExtensions.includes(extension)) {
-        const allowed = supportedAudioExtensions.map(e => e.slice(1)).join(", ");
-        alert(`Filformatet stöds inte. Tillåtna format: ${allowed}.`);
-        return;
-    }
-    if (file.size > maxUploadMb * 1024 * 1024) {
-        const sizeMb = Math.ceil(file.size / (1024 * 1024));
-        alert(`Filen är ${sizeMb} MB. Den största tillåtna storleken är ${maxUploadMb} MB.`);
+    const file = fileInput.files?.[0];
+    if (validateAudioFile(file)) {
+        refreshFileInfo(true);
         return;
     }
 
@@ -1008,8 +1053,9 @@ async function uploadFile() {
         });
 
         if (!response.ok) {
-            document.getElementById("status").textContent =
-                `Uppladdningen misslyckades (statuskod ${response.status}).`;
+            setStatus("error", response.status === 413
+                ? "Uppladdningen misslyckades (413). Servern tog inte emot filen eftersom den var för stor."
+                : `Uppladdningen misslyckades (statuskod ${response.status}).`);
             return;
         }
         const result = await response.json();
@@ -1019,8 +1065,8 @@ async function uploadFile() {
         updateProcessingStatus("Fil uppladdad. Väntar på transkribering…");
         await checkStatus(result.file_id);
     } catch (err) {
-        document.getElementById("status").textContent =
-            "Kunde inte förbereda eller skicka ljudfilen, eller läsa uppladdningssvaret. Bearbetningen kan fortfarande pågå på servern.";
+        setStatus("warning",
+            "Kunde inte förbereda eller skicka ljudfilen, eller läsa uppladdningssvaret. Bearbetningen kan fortfarande pågå på servern.");
     } finally {
         stopProcessing();
     }
@@ -1080,24 +1126,23 @@ async function downloadResult(file_id, filename) {
 // The same download attempt serves both the automatic and manual paths.
 async function attemptResultDownload(automatic) {
     const button = document.getElementById("retryDownload");
-    const status = document.getElementById("status");
     if (!completedResult || button.disabled) return;
 
     button.disabled = true;
-    status.textContent = "Hämtar resultatfilen…";
+    setStatus("info", "Hämtar resultatfilen…");
     try {
         await downloadResult(completedResult.fileId, completedResult.filename);
-        status.textContent = "Transkribering och analys avslutad. Nedladdningen har startats. "
-            + "Om du inte hittar dokumentet kan du ladda ner det igen. Ladda inte om sidan.";
+        setStatus("success", "Transkribering och analys avslutad. Nedladdningen har startats. "
+            + "Om du inte hittar dokumentet kan du ladda ner det igen. Ladda inte om sidan.");
         button.textContent = "Ladda ner igen";
     } catch (err) {
-        status.textContent = "Resultatet är klart, men "
+        setStatus("warning", "Resultatet är klart, men "
             + (automatic ? "den automatiska nedladdningen" : "nedladdningen")
             + " misslyckades" + describeDownloadFailure(err)
             + (err && err.status === 404
                 ? " Resultatfilen kan ha tagits bort vid den tidsstyrda städningen."
                 : " Du kan försöka igen utan att transkribera på nytt så länge resultatfilen finns kvar.")
-            + " Ladda inte om sidan – då förloras informationen som behövs för en ny nedladdning.";
+            + " Ladda inte om sidan – då förloras informationen som behövs för en ny nedladdning.");
         button.textContent = "Försök ladda ner igen";
     } finally {
         button.disabled = false;
@@ -1119,8 +1164,7 @@ async function checkStatus(file_id) {
         try {
             const response = await fetch(`/transcription/${file_id}`);
             if (!response.ok) {
-                document.getElementById("status").textContent =
-                    `Serverfel (${response.status}). Ett fel uppstod vid transkriberingen.`;
+                setStatus("error", `Serverfel (${response.status}). Ett fel uppstod vid transkriberingen.`);
                 return;
             }
             result = await response.json();
@@ -1130,16 +1174,15 @@ async function checkStatus(file_id) {
             consecutiveFailures = 0;
         } catch (err) {
             if (++consecutiveFailures >= 3) {
-                document.getElementById("status").textContent =
-                    "Kunde inte hämta status. Bearbetningen kan fortfarande pågå på servern. Ladda inte om sidan – då kan krypteringsnyckeln i minnet gå förlorad.";
+                setStatus("warning",
+                    "Kunde inte hämta status. Bearbetningen kan fortfarande pågå på servern. Ladda inte om sidan – då kan krypteringsnyckeln i minnet gå förlorad.");
                 return;
             }
             updateProcessingStatus("Tekniskt fel vid statuskontroll. Försöker igen…");
             continue;
         }
         if (result.error) {
-            document.getElementById("status").textContent =
-                result.status || "Ett fel uppstod vid transkriberingen.";
+            setStatus("error", result.status || "Ett fel uppstod vid transkriberingen.");
             return;
         }
         if (!result.done) {

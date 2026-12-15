@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="sv">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -23,11 +23,13 @@
         <fieldset class="settings-panel" id="upload-options">
             <legend><h4>Ladda upp din ljudfil</h4></legend>
             <div class="upload-row">
-            <input type="file" id="audioFile" accept=".mp3,.m4a,.wav,.aac,.flac,.ogg" title="Ladda upp en ljudfil: mp3, m4a, wav, aac, flac eller ogg">
+            <input type="file" id="audioFile" aria-describedby="fileRequirements fileFeedback" accept=".mp3,.m4a,.wav,.aac,.flac,.ogg" title="Ladda upp en ljudfil: mp3, m4a, wav, aac, flac eller ogg">
             <label id="encryptionLabel" title="Ljudfilen och det färdiga dokumentet sparas krypterade på servern. Rekommenderas.">
                 <input type="checkbox" id="enableEncryption" checked> Kryptering
             </label>
             </div>
+            <p id="fileRequirements" class="file-info">Tillåtna format: mp3, m4a, wav, aac, flac, ogg. Maximal filstorlek: 1 024 MB.</p>
+            <p id="fileFeedback" class="file-info" role="status" hidden></p>
         </fieldset>
 
         <!-- Transcription settings -->
@@ -105,7 +107,7 @@
         <button type="button" id="retryDownload" onclick="retryDownloadResult()" hidden>Ladda ner igen</button>
         
         <!-- Display upload status -->
-        <p id="status" role="status"></p>
+        <p id="status" role="status" hidden></p>
 
         <!-- Bearbetningsöverlägg, utanför det normala sidflödet. -->
         <div id="spinner-container" hidden>
