@@ -263,6 +263,14 @@ the virtual environment, test output and runtime files are not included.
 The Azure deployment job depends on the successful build, so tests are not
 run during the Azure service startup.
 
+The workflows use Node.js 24-compatible action versions (checkout v5,
+setup-python v6, setup-node v5, upload-artifact v6, download-artifact v7
+and Azure Login v3); keep the self-hosted GitHub Actions runner updated
+(at least v2.327.1 on a supported operating system). This internal action
+runtime is independent of Node.js 22 installed for the JavaScript tests.
+Automatic npm caching is disabled because the project does not use npm
+dependencies.
+
 ### Transcription accuracy
 
 The Whisper model used to be the largest that fits in the available RAM. The

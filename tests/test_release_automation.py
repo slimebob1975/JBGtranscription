@@ -30,8 +30,12 @@ class DeploymentTestGateTests(unittest.TestCase):
                 path = ROOT / ".github" / "workflows" / f"azure-deploy-transcript-app_{environment}.yml"
                 workflow = path.read_text(encoding="utf-8")
                 commands = [
+                    "uses: actions/checkout@v5",
+                    "uses: actions/setup-python@v6",
                     "python-version: '3.13'",
+                    "uses: actions/setup-node@v5",
                     "node-version: '22'",
+                    "package-manager-cache: false",
                     "run: python -m venv venv",
                     "run: venv/bin/python -m pip install -r requirements.txt",
                     "run: node --test tests/test_processing_overlay.js",
@@ -39,8 +43,10 @@ class DeploymentTestGateTests(unittest.TestCase):
                     f"run: venv/bin/python scripts/write_build_info.py {environment}",
                     "git archive --format=zip --output=release.zip HEAD",
                     "zip release.zip build_info.json",
-                    "uses: actions/upload-artifact@v4",
+                    "uses: actions/upload-artifact@v6",
                     "needs: build",
+                    "uses: actions/download-artifact@v7",
+                    "uses: azure/login@v3",
                     "uses: azure/webapps-deploy@v3",
                 ]
                 positions = [workflow.index(command) for command in commands]

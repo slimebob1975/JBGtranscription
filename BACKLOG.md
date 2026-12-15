@@ -113,6 +113,11 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Solved
 
+- [X] Upgrade GitHub Actions in both deployment workflows to Node.js
+  24-compatible releases and document the self-hosted runner requirement.
+  Keep Python 3.13 and Node.js 22 for the test suites, and keep the Azure
+  authentication inputs and deployment targets unchanged.
+
 - [X] Run JavaScript and Python tests in both GitHub build workflows before
   packaging or deploying to Azure. Use Python 3.13 from the build venv and
   Node.js 22. Package only tracked files plus build metadata, excluding
