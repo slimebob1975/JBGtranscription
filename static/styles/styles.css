@@ -555,6 +555,36 @@ form button:disabled:hover {
     color: #333;
 }
 
+/* Import and export are available even if this editor's saved list is empty. */
+.prompt-editor-transfer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 1rem;
+    padding: 0.45rem 1rem;
+    border-bottom: 1px solid #e6ecf2;
+    font-size: 0.8rem;
+}
+
+#promptTransferStatus {
+    flex: 1 1 100%;
+    margin: 0;
+    color: #245c35;
+    overflow-wrap: anywhere;
+}
+
+#promptTransferStatus[data-kind="info"] {
+    color: #333;
+}
+
+#promptTransferStatus[data-kind="error"] {
+    color: #862529;
+}
+
+#promptTransferStatus[hidden] {
+    display: none;
+}
+
 /* The fixed opening of the custom analysis: visibly part of the instruction,
    visibly not editable. */
 .prompt-editor-prefix {

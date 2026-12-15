@@ -567,6 +567,25 @@ In the editor, any edited instruction can be saved under a name with **Spara som
 - Up to 20 instructions per kind, with names of up to 60 characters.
 - The lists are kept in the browser's `localStorage` (`jbg_saved_prompts_summary`, `_questions`, `_speakers`, `_custom`), so they belong to one browser on one computer and are never sent to the server. Instructions the whole team should have belong in `policy/prompt_policy.json` instead.
 
+### Import and export of saved instructions
+
+In any prompt editor, **Exportera sparade instruktioner** downloads one
+versioned JSON file with all four types of named saved instructions.
+The export excludes the current unsaved/unnamed instruction, API keys,
+user preferences and transcription data. The file contains the instruction
+texts in plain text, so check them for sensitive content before sharing.
+
+**Importera instruktioner** reads this file in the browser, validates the
+format, instruction types, unique names within each type, and name/text
+lengths, and merges it with the local lists. The 20-instructions-per-type
+limit still applies; an import that exceeds it is rejected before storing
+anything. Identical instructions are unchanged. Where the same name has
+different text, the user can approve replacing the conflicting entries or
+keep the existing ones; new names are imported either way. No imported
+instruction is applied automatically: it appears in the appropriate saved
+instruction menu and can be selected and applied with **Klar**. Imports
+and exports do not contact the server.
+
 ### How long transcriptions are handled
 
 A summary is best when the model sees the whole transcription at once, so the

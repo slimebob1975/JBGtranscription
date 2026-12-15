@@ -122,6 +122,13 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Solved
 
+- [X] Export all four types of named saved instructions to a versioned JSON
+  file and import them locally from any prompt editor. Validate imported
+  data and the existing per-type limits before saving, keep identical
+  entries, and ask before replacing same-name entries with different text.
+  Do not export keys, preferences or unnamed/unsaved text, and never apply
+  an imported instruction automatically.
+
 - [X] Remember the selected OpenAI model, fast/slow engine and transcription
   presentation in browser localStorage, alongside the existing accuracy
   preference. Restore only models supplied by the current server menu and

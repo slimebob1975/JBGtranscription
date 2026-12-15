@@ -158,6 +158,12 @@
             <select id="savedPromptSelect" title="Instruktioner du har sparat i den här webbläsaren"></select>
             <button type="button" id="deleteSavedPrompt" class="link-button" hidden>Ta bort</button>
         </div>
+        <div class="prompt-editor-transfer">
+            <button type="button" id="exportSavedPrompts" class="link-button" disabled title="Exportera alla namngivna instruktioner, för samtliga analystyper, till en JSON-fil">Exportera sparade instruktioner</button>
+            <button type="button" id="importSavedPrompts" class="link-button" title="Importera sparade instruktioner från en JSON-fil">Importera instruktioner</button>
+            <input type="file" id="importSavedPromptsFile" accept=".json,application/json" hidden>
+            <p id="promptTransferStatus" role="status" hidden></p>
+        </div>
         <!-- Fixed opening that cannot be edited; shown above the text field -->
         <p id="promptEditorPrefix" class="prompt-editor-prefix" hidden></p>
         <textarea id="promptEditorText" spellcheck="true"

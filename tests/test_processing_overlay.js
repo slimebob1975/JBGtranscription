@@ -339,8 +339,10 @@ test('removing the key preserves timestamps but switches marked text to raw', ()
 });
 
 // Run the actual prompt editor and custom-selection handlers in a minimal DOM.
-function setupCustomEditor(savedText = '', savedList = [], savedName = '') {
+function setupCustomEditor(savedText = '', savedList = [], savedName = '', { replaceConflicts = false, failKey = '' } = {}) {
     const nodes = new Map(), storage = new Map();
+    const exports = [], confirmations = [];
+    let exportBlob;
     if (savedText) storage.set('jbg_custom_prompt', savedText);
     if (savedName) storage.set('jbg_custom_prompt_name', savedName);
     if (savedList.length) storage.set('jbg_saved_prompts_custom', JSON.stringify(savedList));
@@ -349,7 +351,8 @@ function setupCustomEditor(savedText = '', savedList = [], savedName = '') {
             checked: false, disabled: false, hidden: false, value: '', style: {}, events: {}, attrs: {},
             setAttribute(k, v) { this.attrs[k] = v; },
             addEventListener(event, callback) { this.events[event] = callback; },
-            fire(event, data = {}) { this.events[event](data); },
+            fire(event, data = {}) { return this.events[event](data); },
+            click() {},
             replaceChildren() {}, focus() {}, setSelectionRange() {},
             getBoundingClientRect() { return { top: 200 }; },
             open: false, showModal() { this.open = true; }, close() { this.open = false; },
@@ -357,11 +360,21 @@ function setupCustomEditor(savedText = '', savedList = [], savedName = '') {
         return nodes.get(id);
     }
     const context = vm.createContext({
-        document: { getElementById: node, createElement: () => ({}), querySelectorAll: () => [] },
+        document: {
+            getElementById: node, querySelectorAll: () => [],
+            body: { appendChild() {} },
+            createElement: () => ({
+                style: {}, remove() {},
+                click() { exports.push({ filename: this.download, blob: exportBlob }); },
+            }),
+        },
+        Blob, URL: { createObjectURL(blob) { exportBlob = blob; return 'blob:export'; }, revokeObjectURL() {} },
+        setTimeout: queueMicrotask,
+        confirm(message) { confirmations.push(message); return replaceConflicts; },
         window: { scrollY: 0, innerHeight: 800 }, console,
         localStorage: {
             getItem: key => storage.get(key) ?? null,
-            setItem: (key, value) => storage.set(key, value),
+            setItem: (key, value) => { if (key === failKey) throw new Error("Quota"); storage.set(key, value); },
             removeItem: key => storage.delete(key),
         },
     });
@@ -376,7 +389,13 @@ function setupCustomEditor(savedText = '', savedList = [], savedName = '') {
     const text = node('promptEditorText');
     const dialog = node('promptEditor');
     return {
-        node, checkbox, link, text, dialog, storage,
+        node, checkbox, link, text, dialog, storage, exports, confirmations,
+        exportPrompts() { node('exportSavedPrompts').fire('click'); },
+        importFile(file) {
+            node('importSavedPromptsFile').files = [file];
+            node('importSavedPromptsFile').value = 'file.json';
+            return node('importSavedPromptsFile').fire('change');
+        },
         toggle() { checkbox.checked = !checkbox.checked; checkbox.fire('change'); },
         edit() { assert.equal(link.disabled, false); link.fire('click'); },
         apply() { node('applyPromptEditor').fire('click'); },
@@ -806,4 +825,139 @@ test('changing preferences saves them and new page restores the same values', ()
     assert.equal(reloaded('accuracySelect').value, 'bas');
     assert.equal(reloaded('fastEngine').checked, false);
     assert.equal(reloaded('timestamps').checked, true);
+});
+
+function promptTransferFile(prompts, version = 1) {
+    return new Blob([JSON.stringify({ format: 'jbg-saved-prompts', version, prompts })]);
+}
+function storedPrompts(s, key) {
+    return JSON.parse(s.storage.get('jbg_saved_prompts_' + key) || '[]');
+}
+
+test('export contains all named prompt types only and round-trips into an empty editor', async () => {
+    const s = setupCustomEditor('Current draft');
+    const prompts = {};
+    for (const key of ['summary', 'questions', 'speakers', 'custom']) {
+        prompts[key] = [{ name: 'Test åäö', text: key + ' text' }];
+        s.storage.set('jbg_saved_prompts_' + key, JSON.stringify(prompts[key]));
+    }
+    s.storage.set('jbg_api_key', 'not included');
+    s.storage.set('jbg_model', 'not included');
+    s.toggle(); s.edit();
+    s.text.value = 'Unsaved edits';
+    assert.equal(s.node('exportSavedPrompts').disabled, false);
+    s.exportPrompts();
+    assert.equal(s.exports.length, 1);
+    const { filename, blob } = s.exports[0];
+    assert.equal(filename, 'transkriberingshjalpen-promptinstruktioner.json');
+    assert.equal(blob.type, 'application/json');
+    assert.deepEqual(JSON.parse(await blob.text()), { format: 'jbg-saved-prompts', version: 1, prompts });
+
+    const destination = setupCustomEditor();
+    destination.toggle(); destination.edit();
+    assert.equal(destination.node('exportSavedPrompts').disabled, true);
+    assert.equal(destination.node('importSavedPrompts').disabled, false);
+    await destination.importFile(blob);
+    for (const key of Object.keys(prompts)) assert.deepEqual(storedPrompts(destination, key), prompts[key]);
+    assert.equal(destination.node('exportSavedPrompts').disabled, false);
+    assert.equal(destination.node('promptEditorSaved').hidden, false);
+    assert.equal(destination.node('importSavedPromptsFile').value, '');
+    assert.equal(destination.appliedText(), '');
+    assert.equal(destination.text.value, '');
+    assert.equal(destination.checkbox.checked, true);
+    assert.equal(destination.node('button').disabled, true);
+    destination.select('Test åäö'); destination.apply();
+    assert.equal(destination.appliedText(), 'custom text');
+});
+
+for (const replaceConflicts of [false, true]) {
+    test('import merges named prompts with overwrite choice ' + replaceConflicts, async () => {
+        const s = setupCustomEditor('Original', [
+            { name: 'Existing', text: 'Original' },
+            { name: 'Identical', text: 'Same' },
+        ], 'Existing', { replaceConflicts });
+        s.toggle(); s.edit();
+        const file = promptTransferFile({
+            custom: [
+                { name: 'Existing', text: 'Changed' },
+                { name: 'Identical', text: 'Same' },
+                { name: 'New', text: 'New text' },
+            ],
+            summary: [{ name: 'Existing', text: 'Other type' }],
+        });
+        await s.importFile(file);
+        assert.equal(s.confirmations.length, 1);
+        assert.match(s.confirmations[0], /Anpassad analys: Existing/);
+        assert.deepEqual(storedPrompts(s, 'custom'), [
+            { name: 'Existing', text: replaceConflicts ? 'Changed' : 'Original' },
+            { name: 'Identical', text: 'Same' },
+            { name: 'New', text: 'New text' },
+        ]);
+        assert.deepEqual(storedPrompts(s, 'summary'), [{ name: 'Existing', text: 'Other type' }]);
+        assert.equal(s.appliedText(), 'Original');
+        assert.equal(s.text.value, 'Original');
+        assert.equal(s.node('savedPromptSelect').value, replaceConflicts ? '' : 'Existing');
+        assert.match(s.node('promptTransferStatus').textContent, replaceConflicts ? /2 nya, 1 ersatta, 1 oförändrade/ : /2 nya, 0 ersatta, 2 oförändrade/);
+        if (replaceConflicts) {
+            await s.importFile(file);
+            assert.equal(s.confirmations.length, 1);
+            assert.match(s.node('promptTransferStatus').textContent, /0 nya, 0 ersatta, 4 oförändrade/);
+        }
+    });
+}
+
+test('malformed, unsupported, duplicate, excessive or unreadable imports leave storage unchanged', async () => {
+    const s = setupCustomEditor('Current', [{ name: 'Existing', text: 'Original' }]);
+    s.toggle(); s.edit();
+    const before = [...s.storage];
+    const valid = [{ name: 'Valid', text: 'Text' }];
+    const invalidLists = [
+        null, [{ name: 'A', text: '' }], [{ name: ' ', text: 'X' }],
+        [{ name: 'A', text: 123 }], [{ name: 'x'.repeat(61), text: 'X' }],
+        [{ name: 'A', text: 'x'.repeat(20001) }],
+        [{ name: 'A', text: 'X' }, { name: ' A ', text: 'Y' }],
+        Array.from({ length: 21 }, (_, i) => ({ name: 'N' + i, text: 'X' })),
+        Array.from({ length: 20 }, (_, i) => ({ name: 'N' + i, text: 'X' })),
+    ];
+    const files = [
+        new Blob(['not JSON']),
+        promptTransferFile({ custom: valid }, 2),
+        promptTransferFile({ custom: valid, unknown: valid }),
+        ...invalidLists.map(custom => promptTransferFile({ summary: valid, custom })),
+        { size: 13 * 1024 * 1024, text: async () => assert.fail('must not read oversized file') },
+        { size: 10, text: async () => { throw new Error('read error'); } },
+    ];
+    for (const file of files) {
+        await s.importFile(file);
+        assert.equal(s.node('promptTransferStatus').attrs['data-kind'], 'error');
+        assert.equal(s.node('importSavedPrompts').disabled, false);
+        assert.deepEqual([...s.storage], before);
+        assert.equal(s.appliedText(), 'Current');
+    }
+    assert.equal(s.confirmations.length, 0);
+});
+
+test('closing editor during file read prevents delayed import', async () => {
+    const s = setupCustomEditor();
+    s.toggle(); s.edit();
+    let finish;
+    const pending = s.importFile({ size: 1, text: () => new Promise(resolve => { finish = resolve; }) });
+    s.cancel(); s.edit();
+    finish(await promptTransferFile({ custom: [{ name: 'New', text: 'Text' }] }).text());
+    await pending;
+    assert.deepEqual(storedPrompts(s, 'custom'), []);
+    assert.equal(s.node('importSavedPrompts').disabled, false);
+    assert.equal(s.node('promptTransferStatus').hidden, true);
+});
+
+test('storage quota error reports partial import and refreshes available saved prompts', async () => {
+    const s = setupCustomEditor('', [], '', { failKey: 'jbg_saved_prompts_custom' });
+    s.toggle(); s.edit();
+    const list = [{ name: 'New', text: 'Text' }];
+    await s.importFile(promptTransferFile({ summary: list, custom: list }));
+    assert.deepEqual(storedPrompts(s, 'summary'), list);
+    assert.deepEqual(storedPrompts(s, 'custom'), []);
+    assert.equal(s.node('promptTransferStatus').attrs['data-kind'], 'error');
+    assert.match(s.node('promptTransferStatus').textContent, /1 nya och 0 ersatta sparades före felet/);
+    assert.equal(s.node('exportSavedPrompts').disabled, false);
 });

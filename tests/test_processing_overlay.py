@@ -71,6 +71,16 @@ class ProcessingOverlayTests(unittest.TestCase):
         self.assertIn('id="formatSpeakers"', html)
         self.assertGreater(html.index('id="customPromptWarning"'), html.index('id="customOptions"'))
 
+    def test_prompt_transfer_markup(self):
+        html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
+        css = (ROOT / 'static/styles/styles.css').read_text(encoding='utf-8')
+        self.assertIn('id="exportSavedPrompts" class="link-button" disabled', html)
+        self.assertIn('id="importSavedPrompts" class="link-button"', html)
+        self.assertIn('id="importSavedPromptsFile" accept=".json,application/json" hidden', html)
+        self.assertIn('id="promptTransferStatus" role="status" hidden', html)
+        self.assertIn('#promptTransferStatus[hidden]', css)
+        self.assertIn('#promptTransferStatus[data-kind="error"]', css)
+
     @unittest.skipUnless(shutil.which('node'), 'Node.js is optional for GUI lifecycle tests')
     def test_javascript_lifecycle(self):
         subprocess.run(['node', '--test', str(ROOT / 'tests/test_processing_overlay.js')],

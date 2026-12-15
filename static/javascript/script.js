@@ -244,6 +244,18 @@ const SAVED_PROMPTS_KEY_PREFIX = "jbg_saved_prompts_";
 let lastPickedSavedName = "";
 const MAX_SAVED_PROMPTS = 20;
 const MAX_SAVED_PROMPT_NAME = 60;
+const SAVED_PROMPT_TYPES = {
+    summary: "Sammanfattning",
+    questions: "Följdfrågor",
+    speakers: "Talarangivelser",
+    custom: "Anpassad analys",
+};
+const PROMPT_EXPORT_FORMAT = "jbg-saved-prompts";
+const PROMPT_EXPORT_VERSION = 1;
+// Enough for all 80 instructions at the normal 20,000-character limit,
+// including JSON escaping, but prevents arbitrarily large imports.
+const MAX_PROMPT_IMPORT_BYTES = 12 * 1024 * 1024;
+let promptEditorGeneration = 0;
 
 function savedPromptsFor(key) {
     try {
@@ -288,6 +300,7 @@ function refreshSavedPrompts(selectedName = "") {
     }));
     select.value = list.some(e => e.name === selectedName) ? selectedName : "";
     document.getElementById("deleteSavedPrompt").hidden = select.value === "";
+    refreshPromptTransferControls();
 }
 
 function saveCurrentPromptAs() {
@@ -359,6 +372,179 @@ function deleteSelectedSavedPrompt() {
     refreshSavedPrompts();
 }
 
+// --- Transfer saved instructions -------------------------------------------
+// This file format deliberately contains only named prompts, not active
+// editor text, API keys, app settings or other localStorage entries.
+function savedPromptExportData() {
+    const prompts = {};
+    for (const key of Object.keys(SAVED_PROMPT_TYPES)) {
+        prompts[key] = savedPromptsFor(key).map(entry => ({ name: entry.name, text: entry.text }));
+    }
+    return { format: PROMPT_EXPORT_FORMAT, version: PROMPT_EXPORT_VERSION, prompts };
+}
+
+function refreshPromptTransferControls() {
+    document.getElementById("exportSavedPrompts").disabled =
+        !Object.keys(SAVED_PROMPT_TYPES).some(key => savedPromptsFor(key).length);
+}
+
+function setPromptTransferStatus(kind, message = "") {
+    const status = document.getElementById("promptTransferStatus");
+    status.textContent = message;
+    status.hidden = !message;
+    status.setAttribute("data-kind", kind);
+}
+
+function exportSavedPrompts() {
+    const data = savedPromptExportData();
+    const count = Object.values(data.prompts).reduce((sum, list) => sum + list.length, 0);
+    if (!count) return;
+    try {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "transkriberingshjalpen-promptinstruktioner.json";
+        link.style.display = "none";
+        document.body.appendChild(link);
+        try {
+            link.click();
+            setPromptTransferStatus("success", `Exporten av ${count} sparade instruktioner har startats.`);
+        } finally {
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+    } catch (err) {
+        setPromptTransferStatus("error", "Kunde inte exportera instruktionerna.");
+    }
+}
+
+function parsePromptImport(text) {
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch (err) {
+        throw new Error("Filen innehåller inte giltig JSON.");
+    }
+    if (!data || data.format !== PROMPT_EXPORT_FORMAT || data.version !== PROMPT_EXPORT_VERSION
+        || !data.prompts || typeof data.prompts !== "object" || Array.isArray(data.prompts)) {
+        throw new Error("Filen har inte ett format eller en version som stöds.");
+    }
+    const imported = {};
+    for (const [key, entries] of Object.entries(data.prompts)) {
+        if (!Object.prototype.hasOwnProperty.call(SAVED_PROMPT_TYPES, key)) {
+            throw new Error("Filen innehåller en okänd instruktionstyp.");
+        }
+        if (!Array.isArray(entries) || entries.length > MAX_SAVED_PROMPTS) {
+            throw new Error(`Ogiltig lista eller fler än ${MAX_SAVED_PROMPTS} instruktioner för ${SAVED_PROMPT_TYPES[key]}.`);
+        }
+        const names = new Set();
+        imported[key] = entries.map(entry => {
+            if (!entry || typeof entry.name !== "string" || typeof entry.text !== "string") {
+                throw new Error("En instruktion saknar giltigt namn eller text.");
+            }
+            const name = entry.name.trim();
+            const text = entry.text.trim();
+            if (!name || name.length > MAX_SAVED_PROMPT_NAME || !text || text.length > summaryPromptMaxLength) {
+                throw new Error(`Ett namn eller en instruktion är tom eller överskrider tillåten längd (${MAX_SAVED_PROMPT_NAME}/${summaryPromptMaxLength} tecken).`);
+            }
+            if (names.has(name)) throw new Error("Filen innehåller flera instruktioner med samma namn inom en typ.");
+            names.add(name);
+            return { name, text };
+        });
+    }
+    return imported;
+}
+
+function mergePromptImport(imported) {
+    // Read all lists and check capacity before writing anything.
+    const lists = {};
+    const conflicts = [];
+    for (const [key, entries] of Object.entries(imported)) {
+        const existing = savedPromptsFor(key);
+        if (new Set([...existing, ...entries].map(entry => entry.name)).size > MAX_SAVED_PROMPTS) {
+            throw new Error(`Importen skulle ge fler än ${MAX_SAVED_PROMPTS} instruktioner för ${SAVED_PROMPT_TYPES[key]}. Ta bort någon först.`);
+        }
+        lists[key] = existing.map(entry => ({ name: entry.name, text: entry.text }));
+        for (const entry of entries) {
+            if (existing.some(old => old.name === entry.name && old.text !== entry.text)) {
+                conflicts.push(`${SAVED_PROMPT_TYPES[key]}: ${entry.name}`);
+            }
+        }
+    }
+    const replace = conflicts.length > 0 && confirm(
+        `${conflicts.length} sparade instruktioner har samma namn men annan text:\n\n`
+        + conflicts.slice(0, 8).join("\n")
+        + (conflicts.length > 8 ? `\n… och ${conflicts.length - 8} till` : "")
+        + "\n\nOK ersätter dem; Avbryt behåller befintliga. Nya namn importeras i båda fallen."
+    );
+
+    let added = 0, replaced = 0, skipped = 0;
+    for (const [key, entries] of Object.entries(imported)) {
+        const list = lists[key];
+        let newCount = 0, replacedCount = 0;
+        for (const entry of entries) {
+            const old = list.find(item => item.name === entry.name);
+            if (!old) {
+                list.push(entry);
+                newCount++;
+            } else if (old.text !== entry.text && replace) {
+                old.text = entry.text;
+                replacedCount++;
+            } else {
+                skipped++;
+            }
+        }
+        if (newCount || replacedCount) {
+            list.sort((a, b) => a.name.localeCompare(b.name, "sv"));
+            if (!storeSavedPrompts(key, list)) {
+                throw new Error(`Kunde inte spara alla instruktioner i webbläsaren. ${added} nya och ${replaced} ersatta sparades före felet.`);
+            }
+            added += newCount;
+            replaced += replacedCount;
+        }
+    }
+    return { added, replaced, skipped };
+}
+
+async function importSavedPromptsFile() {
+    const input = document.getElementById("importSavedPromptsFile");
+    const file = input.files?.[0];
+    input.value = ""; // Permit selecting the same file again.
+    if (!file || !activeEditorKey) return;
+    const generation = promptEditorGeneration;
+    const button = document.getElementById("importSavedPrompts");
+    button.disabled = true;
+    setPromptTransferStatus("info", "Läser instruktioner…");
+
+    try {
+        if (file.size > MAX_PROMPT_IMPORT_BYTES) throw new Error("Importfilen är för stor (max 12 MB).");
+        let text;
+        try {
+            text = await file.text();
+        } catch (err) {
+            throw new Error("Kunde inte läsa importfilen.");
+        }
+        // Do not write anything if the editor was closed while reading.
+        if (generation !== promptEditorGeneration) return;
+        const result = mergePromptImport(parsePromptImport(text));
+        setPromptTransferStatus("success", `Import klar: ${result.added} nya, ${result.replaced} ersatta, ${result.skipped} oförändrade.`);
+    } catch (err) {
+        if (generation !== promptEditorGeneration) return;
+        setPromptTransferStatus("error", err.message || "Importen misslyckades.");
+    } finally {
+        if (generation === promptEditorGeneration) {
+            // Refresh the menu, but never replace the text in the editor or
+            // automatically apply an imported instruction.
+            const name = document.getElementById("savedPromptSelect").value;
+            refreshSavedPrompts(name);
+            releaseSavedPromptSelection();
+            refreshCustomOptions();
+            button.disabled = false;
+        }
+    }
+}
+
 // --- Floating editor ---------------------------------------------------------
 // The instruction is edited in a <dialog> so that showing it never changes the
 // height of the page. Native showModal() is used for the focus trap, the
@@ -422,6 +608,9 @@ function openPromptEditor(key) {
     const dialog = document.getElementById("promptEditor");
     const textarea = document.getElementById("promptEditorText");
 
+    promptEditorGeneration++;
+    document.getElementById("importSavedPrompts").disabled = false;
+    setPromptTransferStatus("success");
     activeEditorTarget = target;
     activeEditorKey = key;
     lastPickedSavedName = "";
@@ -457,6 +646,7 @@ function closePromptEditor(apply) {
     const dialog = document.getElementById("promptEditor");
     const textarea = document.getElementById("promptEditorText");
     const target = activeEditorTarget;
+    promptEditorGeneration++;
     activeEditorTarget = null;
     activeEditorKey = null;
 
@@ -492,6 +682,11 @@ function setUpPromptEditorDialog() {
     document.getElementById("savePromptAs").addEventListener("click", saveCurrentPromptAs);
     document.getElementById("savedPromptSelect").addEventListener("change", loadSelectedSavedPrompt);
     document.getElementById("deleteSavedPrompt").addEventListener("click", deleteSelectedSavedPrompt);
+    document.getElementById("exportSavedPrompts").addEventListener("click", exportSavedPrompts);
+    document.getElementById("importSavedPrompts").addEventListener("click", () => {
+        document.getElementById("importSavedPromptsFile").click();
+    });
+    document.getElementById("importSavedPromptsFile").addEventListener("change", importSavedPromptsFile);
 
     document.getElementById("resetPromptEditor").addEventListener("click", () => {
         if (!activeEditorTarget) return;
