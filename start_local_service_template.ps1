@@ -13,18 +13,29 @@ $VenvRequirements = '.\requirements.txt'
 
 # Executables inside the venv (once created)
 $Py        = Join-Path $VenvDir 'Scripts\python.exe'
-$Pip       = Join-Path $VenvDir 'Scripts\pip.exe'
-$Uvicorn   = Join-Path $VenvDir 'Scripts\uvicorn.exe'
-$Activate  = Join-Path $VenvDir 'Scripts\Activate.ps1'
-$Deactivate= Join-Path $VenvDir 'Scripts\deactivate'
 
-# Notebook + kernel
+# Local web service
 $App        = 'main:app'
 $Port       = 8080
 #
 # ===================== END CONFIG (do not edit) =============================
 #
-# Helper: run in a directory (like a temporary cd with pushd/popd)
+# Stop on PowerShell errors; native commands also need an exit-code check
+# (including in Windows PowerShell 5.1).
+$ErrorActionPreference = 'Stop'
+
+function Invoke-Checked {
+    param(
+        [Parameter(Mandatory)][string]$Exe,
+        [Parameter(Mandatory)][string[]]$Arguments
+    )
+    & $Exe @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Exe failed with exit code $LASTEXITCODE."
+    }
+}
+
+# Helper: run in a directory and always restore the original location.
 function Invoke-InDir {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -35,40 +46,34 @@ function Invoke-InDir {
     finally { Pop-Location }
 }
 
-# Get current working directory
-$CurrentDir = $PWD.Path
+# Fail early if the local toolchain or configuration is incomplete.
+Get-Command git.exe, node.exe -ErrorAction Stop | Out-Null
+if (-not (Test-Path -LiteralPath (Join-Path $DevRoot 'main.py') -PathType Leaf)) {
+    throw "Invalid repository directory: $DevRoot"
+}
 
-# --- Set up virtual environment ---
 New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
-
-Set-Location $TempDir
-if (-not (Test-Path $Py)) {
+if (-not (Test-Path -LiteralPath $Py -PathType Leaf)) {
     Write-Host "Creating venv: $VenvDir" -ForegroundColor Yellow
-    & $BasePython -m venv $VenvDir
+    Invoke-Checked $BasePython @('-m', 'venv', $VenvDir)
 }
 
-# Activate the venv for this session
-. $Activate
-
-# --- Upgrade pip ---
-& $Py -m pip install --upgrade pip
-
-# --- Update web service code to latest version and install modules ---
+# Use the configured venv's Python explicitly, without activating/deactivating
+# a shell environment or depending on the Python executable on PATH.
 Invoke-InDir -Path $DevRoot -ScriptBlock {
-    git.exe pull
-    & $Pip install -r $VenvRequirements
-}
+    Write-Host "Updating repository..." -ForegroundColor Cyan
+    Invoke-Checked git.exe @('pull', '--ff-only')
 
-Invoke-InDir -Path $DevRoot -ScriptBlock {
-    & $Pip install --upgrade uvicorn[standard]
-}
+    Write-Host "Installing dependencies..." -ForegroundColor Cyan
+    Invoke-Checked $Py @('-m', 'pip', 'install', '--upgrade', 'pip')
+    Invoke-Checked $Py @('-m', 'pip', 'install', '-r', $VenvRequirements)
 
-# --- Launch uvicorn ---
-Invoke-InDir -Path $DevRoot -ScriptBlock {
-    & $Uvicorn $App --reload --host 127.0.0.1 --port $Port --log-level debug
-}
+    Write-Host "Running JavaScript tests..." -ForegroundColor Cyan
+    Invoke-Checked node.exe @('--test', 'tests/test_processing_overlay.js')
 
-# --- Deactivate and return to project folder ---
-Set-Location $TempDir
-& $Deactivate
-Set-Location $CurrentDir
+    Write-Host "Running Python tests..." -ForegroundColor Cyan
+    Invoke-Checked $Py @('-m', 'unittest', 'discover', '-s', 'tests', '-t', '.')
+
+    Write-Host "All tests passed. Starting Uvicorn..." -ForegroundColor Green
+    Invoke-Checked $Py @('-m', 'uvicorn', $App, '--reload', '--host', '127.0.0.1', '--port', "$Port", '--log-level', 'debug')
+}

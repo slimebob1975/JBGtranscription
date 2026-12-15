@@ -234,33 +234,23 @@ says so on the first line.
 
 ### Starting the service locally
 
-`start_local_service_template.ps1` no longer has a CONFIG block to edit. The
-first run asks four questions and saves the answers:
+Copy `start_local_service_template.ps1` to your ignored local
+`start_local_service.ps1` and fill in the CONFIG block with your code
+directory, base Python interpreter, virtual environment directory and port.
+Install Git and Node.js (22.x is recommended) and put both on PATH.
 
-- **Which Python to use.** The script looks for interpreters through the Python
-  launcher (`py -0p`), the registry, the usual installation folders and `PATH`,
-  then lists what it found with version numbers. Microsoft Store stubs and
-  interpreters belonging to a virtual environment are left out, and anything
-  older than 3.10 is marked as not recommended.
-- **The code directory.** Suggested from the script's own location, and checked
-  for `main.py`.
-- **The directory for the virtual environment.** Suggested under
-  `%LOCALAPPDATA%\JBGtranscription\runtime`, and created if missing.
-- **The port**, defaulting to 8080.
+Each start pulls the current branch using fast-forward only, creates the
+configured virtual environment if necessary, installs the dependencies from
+`requirements.txt`, and runs both the JavaScript and Python test suites.
+Every Python command uses the configured environment's own executable; there
+is no need to activate it in the parent shell. Uvicorn is started only if
+all commands and tests succeed. The script restores the original working
+directory even if a command fails. The pinned Uvicorn version in
+`requirements.txt` is used instead of performing a separate upgrade.
 
-Answers are stored in `%LOCALAPPDATA%\JBGtranscription\start_local_service.json`,
-outside the repository, so the file is never committed and each user keeps their
-own. Later runs read it and start without asking.
-
-| Switch | Effect |
-| --- | --- |
-| `-Reinstall` (also `--reinstall`) | Ask the questions again and overwrite the saved answers |
-| `-ShowConfig` | Print where the settings live and what they say, without starting |
-| `-ConfigFile <path>` | Use a different settings file |
-
-If the saved settings stop being valid - Python uninstalled, the code moved -
-the script says which value is wrong and runs the configuration again rather
-than failing with a path error.
+If you already have a local `start_local_service.ps1`, merge the updated
+template into it while retaining your own configuration. That file is not
+tracked or overwritten by Git.
 
 ### Transcription accuracy
 

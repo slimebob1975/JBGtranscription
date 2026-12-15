@@ -7,6 +7,10 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Planned improvments
 
+- [ ] Reconcile the previously documented self-configuring local start script
+  with the checked-in CONFIG-based template. The user-specific script may
+  differ; automatic configuration is not part of this test-gate change.
+
 - [ ] **High priority.** Tell the user clearly when the language model fails,
   and why. Today an invalid API key, a used-up quota, a model the key cannot
   use and a network failure all give the same result: the job finishes as
@@ -39,19 +43,9 @@ The version number is kept only in `VERSION`, and each release is tagged
     cause on the page, not only in the console.
   - Add tests for each kind of error; the fake client in tests/support.py
     can raise the OpenAI library's own exceptions.
-- [ ] Run the test suite every time the service is started locally. Add a
-  step to `start_local_service_template.ps1`, after the requirements are
-  installed and before uvicorn starts, running
-  `python -m unittest discover -s tests -t .` with the virtual environment's
-  Python; users then update their own `start_local_service.ps1` from the
-  template. Points to settle:
-  - Whether failing tests stop the start, or only print a clear warning and
-    start anyway.
-  - The same tests should also run in both GitHub workflows, in the step
-    already marked for tests, before the package is zipped, so that a
-    failing test stops a deployment instead of reaching a server. Running
-    them in `startup.sh` on Azure is not suggested: it would slow every
-    start and the deployment check covers it.
+- [ ] Run the JavaScript and Python tests in both GitHub workflows before
+  packaging the deployment. Stop deployment on failure. Do not run these
+  tests in `startup.sh` on Azure.
 - [ ] Support recordings in languages other than Swedish, for a limited set
   of languages. Today everything assumes Swedish: the KB-Whisper models from
   KBLab are trained for Swedish, the transcription is run with Swedish as
@@ -121,6 +115,11 @@ The version number is kept only in `VERSION`, and each release is tagged
 - [ ] Investigare if marking of suspected errors and timestamps in the transcribed text can be combined
 
 ## Solved
+
+- [X] Run JavaScript and Python tests before starting the local service,
+  using the configured virtual environment. Stop on dependency, pull or
+  test failures and restore the working directory. Isolate server tests
+  from local recordings, results and job state.
 
 - [X] Compact the file-picker row so the encryption checkbox sits closer
   to the file picker, and clarify the successful download status message.
@@ -278,9 +277,6 @@ The version number is kept only in `VERSION`, and each release is tagged
   word interview it answered with 23% of it. Rewriting work now also has a
   practical segment cap, and a short answer makes the step retry with
   smaller segments instead of being discarded
-- [X] Make `start_local_service` configure itself on first run: it finds the
-  installed Python versions, suggests the code and work directories, saves
-  the answers, and re-asks with `-Reinstall`
 - [X] Remove the participant labels from the Fråga–svar summary, so that saying
   who spoke belongs to speaker identification and saying what was said
   belongs to the summary

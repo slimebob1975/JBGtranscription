@@ -1,6 +1,8 @@
 import base64
 import os
 import time
+import tempfile
+from pathlib import Path
 import unittest
 from unittest import mock
 
@@ -23,21 +25,31 @@ class FakeTranscriber(REAL_TRANSCRIBER):
         RECEIVED.append(kwargs)
 
 
-class ServerTest(unittest.TestCase):
+class IsolatedServerTest(unittest.TestCase):
+    """Use disposable folders and job state, not the developer's audio files."""
+
     def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        folders = {name: root / name.lower() for name in
+                   ("UPLOAD_FOLDER", "RESULTS_FOLDER", "TRANSCRIPTION_CACHE_DIR")}
+        for folder in folders.values():
+            folder.mkdir()
+        patcher = mock.patch.multiple(main, **folders, jobs={})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class ServerTest(IsolatedServerTest):
+    def setUp(self):
+        super().setUp()
         RECEIVED.clear()
         patcher = mock.patch.object(main.JBGtranscriber, "JBGtranscriber", FakeTranscriber)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.client = TestClient(main.app)
-
-    def tearDown(self):
-        for folder in (main.UPLOAD_FOLDER, main.RESULTS_FOLDER):
-            for path in folder.glob("*"):
-                if path.is_file() and path.stat().st_mtime >= self.started:
-                    path.unlink(missing_ok=True)
-
-    started = time.time()
+        self.addCleanup(self.client.close)
 
     def upload(self, name="a.mp3", **data):
         RECEIVED.clear()
@@ -83,7 +95,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(response.status_code, 413)
 
 
-class RetentionTest(unittest.TestCase):
+class RetentionTest(IsolatedServerTest):
     def test_old_files_are_removed_new_ones_kept(self):
         now = time.time()
         old = main.UPLOAD_FOLDER / "retention-test-old.mp3"
