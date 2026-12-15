@@ -199,13 +199,18 @@ test('failed manual attempts leave retry available, including missing result and
 
 // The API-key controls are independent of network requests and the prompt
 // editor's stored texts. Exercise the same setup function used on page load.
-function setupKeyOptions(key = '', customPromptText = '') {
+function setupKeyOptions(key = '', customPromptText = '', storedPreferences = null) {
+    const storage = new Map(Object.entries(storedPreferences || {}));
     const nodes = new Map();
     function node(id) {
         if (!nodes.has(id)) nodes.set(id, {
             checked: false, disabled: false, hidden: false, value: '',
-            events: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(event, callback) { this.events[event] = callback; },
-            fire(event) { this.events[event](); },
+            events: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(event, callback) { (this.events[event] ||= []).push(callback); },
+            fire(event) { for (const callback of this.events[event] || []) callback(); },
+            replaceChildren(...options) {
+                this.options = options;
+                this.value = (options.find(option => option.selected) || options[0])?.value || '';
+            },
             click() {
                 if (this.disabled) return;
                 this.checked = this.id === 'formatSpeakers' ? true : !this.checked;
@@ -231,9 +236,19 @@ function setupKeyOptions(key = '', customPromptText = '') {
     });
     node('raw').checked = true;
     node('apiKey').value = key;
-    const context = vm.createContext({ customPromptText, customPromptName: '', savedPromptsFor: () => [], document: {
+    node('accuracySelect').options = ['hog', 'medel', 'bas'].map(value => ({ value }));
+    node('accuracySelect').value = 'medel';
+    node('fastEngine').checked = true;
+    node('enableEncryption').checked = true;
+    const context = vm.createContext({ customPromptText, customPromptName: '', savedPromptsFor: () => [], console,
+        localStorage: {
+            getItem: key => storage.get(key) ?? null,
+            setItem: (key, value) => storage.set(key, value),
+            removeItem: key => storage.delete(key),
+        }, document: {
         getElementById: id => node(id === 'formatSpeakers' ? 'speakers' : id),
         querySelectorAll: () => radios,
+        createElement: () => ({}),
         querySelector(selector) {
             if (selector.endsWith(':checked')) return radios.find(r => r.checked) || null;
             return node(selector.match(/value="([^"]+)"/)[1]);
@@ -242,6 +257,17 @@ function setupKeyOptions(key = '', customPromptText = '') {
     const setupSource = source.slice(source.indexOf('function matchingCustomPromptName('),
         source.indexOf('document.addEventListener("DOMContentLoaded"'));
     vm.runInContext(analysisHelpers + fileHelpers + setupSource + '\nsetUpApiKeyOptions();', context);
+    if (storedPreferences !== null) {
+        const storageHelpers = source.slice(source.indexOf('function readStored('), source.indexOf('function currentSummaryStyle('));
+        const modelHelpers = source.slice(source.indexOf('const MODEL_STORAGE_KEY'), source.indexOf('fetch("/config")'));
+        vm.runInContext(storageHelpers + modelHelpers + '\nsetUpUserPreferences();', context);
+        node.storage = storage;
+        node.fillModelMenu = (models, defaultModel) => {
+            context.models = models;
+            context.defaultModel = defaultModel;
+            vm.runInContext('fillModelMenu(models, defaultModel);', context);
+        };
+    }
     return node;
 }
 
@@ -693,4 +719,91 @@ test('clicking analysis names selects unchecked options and toggles only setting
     assert.equal(node('toggleSummaryOptions').disabled, true);
     node('toggleSummaryOptions').fire('click');
     assert.equal(node('optSummary').checked, false);
+});
+
+test('ordinary preferences restore in the browser without selecting optional analyses', () => {
+    const node = setupKeyOptions('sk-test', '', {
+        jbg_model: 'model-b',
+        jbg_fast_engine: 'false',
+        jbg_transcription_accuracy: 'hog',
+        jbg_transcription_format: 'speakers',
+        jbg_encryption: 'false',
+        jbg_summary: 'true',
+    });
+    node.fillModelMenu(['model-a', 'model-b'], 'model-a');
+    assert.equal(node('modelSelect').value, 'model-b');
+    assert.equal(node('accuracySelect').value, 'hog');
+    assert.equal(node('fastEngine').checked, false);
+    assert.equal(node('speakers').checked, true);
+    assert.equal(node('raw').checked, false);
+    assert.equal(node('speakersOptions').hidden, true);
+    assert.equal(node('toggleSpeakersOptions').attrs['aria-expanded'], 'false');
+    assert.equal(node('enableEncryption').checked, true);
+    for (const id of ['optSummary', 'optQuestions', 'optCustom']) assert.equal(node(id).checked, false);
+});
+
+test('removed model and invalid stored settings use current defaults', () => {
+    const node = setupKeyOptions('sk-test', '', {
+        jbg_model: 'removed',
+        jbg_fast_engine: 'unknown',
+        jbg_transcription_accuracy: 'unknown',
+        jbg_transcription_format: 'retired',
+    });
+    node.fillModelMenu(['model-a', 'model-b'], 'model-b');
+    assert.equal(node('modelSelect').value, 'model-b');
+    assert.equal(node('accuracySelect').value, 'medel');
+    assert.equal(node('fastEngine').checked, true);
+    assert.equal(node('raw').checked, true);
+    node.fillModelMenu(['model-a', 'model-b'], 'not-in-menu');
+    assert.equal(node('modelSelect').value, 'model-a');
+});
+
+test('stored model-dependent formats require a key and do not auto-select when it is entered', () => {
+    for (const format of ['marked', 'speakers']) {
+        const node = setupKeyOptions('', '', { jbg_transcription_format: format });
+        assert.equal(node('raw').checked, true);
+        assert.equal(node(format).checked, false);
+        assert.equal(node(format).disabled, true);
+        assert.equal(node.storage.get('jbg_transcription_format'), format);
+        node('apiKey').value = 'sk-test';
+        node('apiKey').fire('input');
+        assert.equal(node(format).checked, false);
+        assert.equal(node(format).disabled, false);
+        node(format).checked = true;
+        node(format).fire('change');
+        assert.equal(node.storage.get('jbg_transcription_format'), format);
+        node('apiKey').value = '';
+        node('apiKey').fire('input');
+        assert.equal(node('raw').checked, true);
+        assert.equal(node.storage.get('jbg_transcription_format'), format);
+    }
+    const node = setupKeyOptions('', '', { jbg_transcription_format: 'timestamps' });
+    assert.equal(node('timestamps').checked, true);
+});
+
+test('changing preferences saves them and new page restores the same values', () => {
+    const node = setupKeyOptions('sk-test', '', {});
+    node.fillModelMenu(['model-a', 'model-b'], 'model-a');
+    node('modelSelect').value = 'model-b';
+    node('modelSelect').fire('change');
+    node('accuracySelect').value = 'bas';
+    node('accuracySelect').fire('change');
+    node('fastEngine').checked = false;
+    node('fastEngine').fire('change');
+    node('toggleSpeakersOptions').fire('click');
+    assert.equal(node.storage.get('jbg_transcription_format'), 'speakers');
+    node('timestamps').checked = true;
+    node('timestamps').fire('change');
+    assert.deepEqual(Object.fromEntries(node.storage), {
+        jbg_model: 'model-b',
+        jbg_transcription_accuracy: 'bas',
+        jbg_fast_engine: 'false',
+        jbg_transcription_format: 'timestamps',
+    });
+    const reloaded = setupKeyOptions('sk-test', '', Object.fromEntries(node.storage));
+    reloaded.fillModelMenu(['model-a', 'model-b'], 'model-a');
+    assert.equal(reloaded('modelSelect').value, 'model-b');
+    assert.equal(reloaded('accuracySelect').value, 'bas');
+    assert.equal(reloaded('fastEngine').checked, false);
+    assert.equal(reloaded('timestamps').checked, true);
 });

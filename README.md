@@ -174,6 +174,21 @@ Then open:
 
 The transcription text itself is never inserted into the GUI.
 
+### Remembered preferences
+
+The browser remembers the last explicitly chosen accuracy, fast/slow engine,
+transcription presentation and OpenAI model using `localStorage`. They are
+restored on page load in the same browser. A model removed from the server
+menu falls back to the server's default; a presentation that requires an
+API key falls back to raw text if the key is absent. Entering a key later
+does not automatically select a model-dependent presentation. Restoring a
+speaker presentation does not expand its settings panel.
+
+Encryption continues to default to enabled, and the optional summary,
+follow-up questions and custom analysis checkboxes are not restored. The
+existing instruction text and summary style storage works as before.
+
+
 ---
 
 ## 🔐 Encryption

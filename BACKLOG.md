@@ -122,6 +122,12 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Solved
 
+- [X] Remember the selected OpenAI model, fast/slow engine and transcription
+  presentation in browser localStorage, alongside the existing accuracy
+  preference. Restore only models supplied by the current server menu and
+  formats available with the current API key, without opening settings
+  panels. Do not persist the encryption or optional analysis selections.
+
 - [X] Keep at most one analysis or speaker-presentation settings panel
   expanded at a time, independently of the selected analysis checkboxes
   and prompts. Click a selected analysis name to reopen or collapse its

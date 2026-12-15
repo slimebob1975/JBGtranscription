@@ -58,7 +58,7 @@ function writeStored(key, value) {
             localStorage.removeItem(key);
         }
     } catch (err) {
-        console.warn("Kunde inte spara instruktionen lokalt:", err);
+        console.warn("Kunde inte spara i webbläsaren:", err);
     }
 }
 
@@ -647,14 +647,23 @@ function showVersion(version) {
 // The model menu comes from policy/model_prices.json through /config, so a
 // model can only be offered if it has a price. The menu shows the model names
 // only; the prices are used by the server for the cost in the document.
+const MODEL_STORAGE_KEY = "jbg_model";
+const ACCURACY_STORAGE_KEY = "jbg_transcription_accuracy";
+const FAST_ENGINE_STORAGE_KEY = "jbg_fast_engine";
+const TRANSCRIPTION_FORMAT_STORAGE_KEY = "jbg_transcription_format";
+
 function fillModelMenu(models, defaultModel) {
   const select = document.getElementById("modelSelect");
   if (!select || !Array.isArray(models) || !models.length) return;
+  const savedModel = readStored(MODEL_STORAGE_KEY);
+  // Never restore a model that the server no longer offers.
+  const selectedModel = models.includes(savedModel) ? savedModel
+    : models.includes(defaultModel) ? defaultModel : models[0];
   select.replaceChildren(...models.map(name => {
     const option = document.createElement("option");
     option.value = name;
     option.textContent = name;
-    option.selected = name === defaultModel;
+    option.selected = name === selectedModel;
     return option;
   }));
 }
@@ -801,26 +810,54 @@ function setUpApiKeyOptions() {
     refresh();
 }
 
+// Restore only ordinary preferences. No encryption or analysis checkbox
+// is persisted here. The API key gating runs first, so a saved format
+// requiring a key cannot be selected when that key is absent.
+function setUpUserPreferences() {
+    const accuracySelect = document.getElementById("accuracySelect");
+    const savedAccuracy = readStored(ACCURACY_STORAGE_KEY);
+    if (Array.from(accuracySelect.options).some(option => option.value === savedAccuracy)) {
+        accuracySelect.value = savedAccuracy;
+    }
+    accuracySelect.addEventListener("change", () => {
+        writeStored(ACCURACY_STORAGE_KEY, accuracySelect.value);
+    });
+
+    const fastEngine = document.getElementById("fastEngine");
+    const savedEngine = readStored(FAST_ENGINE_STORAGE_KEY);
+    if (savedEngine === "true" || savedEngine === "false") {
+        fastEngine.checked = savedEngine === "true";
+    }
+    fastEngine.addEventListener("change", () => {
+        writeStored(FAST_ENGINE_STORAGE_KEY, String(fastEngine.checked));
+    });
+
+    const modelSelect = document.getElementById("modelSelect");
+    modelSelect.addEventListener("change", () => {
+        if (modelSelect.value) writeStored(MODEL_STORAGE_KEY, modelSelect.value);
+    });
+
+    const formats = Array.from(document.querySelectorAll('input[name="transcriptionFormat"]'));
+    const savedFormat = readStored(TRANSCRIPTION_FORMAT_STORAGE_KEY);
+    const availableFormat = formats.find(radio => radio.value === savedFormat && !radio.disabled);
+    if (availableFormat) availableFormat.checked = true;
+    // Do not open the speaker settings or run a change handler during restore.
+    // If a key is missing, keep raw text and don't lose the saved preference.
+    refreshAnalysisOptions();
+
+    formats.forEach(radio => radio.addEventListener("change", () => {
+        if (radio.checked && !radio.disabled) writeStored(TRANSCRIPTION_FORMAT_STORAGE_KEY, radio.value);
+    }));
+}
+
 document.addEventListener("DOMContentLoaded", () => {
-    const savedKey = localStorage.getItem("openai_api_key");
+    const savedKey = readStored("openai_api_key");
     if (savedKey) {
         document.getElementById("apiKey").value = savedKey;
     }
 
-    const accuracySelect = document.getElementById("accuracySelect");
-    const savedAccuracy = localStorage.getItem("jbg_transcription_accuracy");
-    if (savedAccuracy && accuracySelect.querySelector(`option[value="${savedAccuracy}"]`)) {
-        accuracySelect.value = savedAccuracy;
-    }
-    accuracySelect.addEventListener("change", () => {
-        try {
-            localStorage.setItem("jbg_transcription_accuracy", accuracySelect.value);
-        } catch (err) {
-            console.warn("Kunde inte spara vald noggrannhet lokalt:", err);
-        }
-    });
-
     setUpApiKeyOptions();
+    setUpUserPreferences();
     document.getElementById("audioFile").addEventListener("change", () => refreshFileInfo());
     refreshFileInfo();
 
