@@ -531,12 +531,13 @@ The last checkbox, **Anpassad**, runs an analysis the user describes. The instru
 
 The opening is shown above the text field but cannot be edited. The user writes only what follows it, and only that is sent, as `custom_prompt`; the server puts its own copy of the opening first. The result appears as **Anpassad analys** in the document, after the other analyses, and as its own row in the statistics and cost table. Long recordings are split and merged the same way as a summary.
 
-The checkbox opens the editor on first selection and then offers the same editing link as the other analyses:
+The checkbox and editor work independently, like the other analyses:
 
-- Clicking it when unchecked opens the editor. **Klar** leaves it checked only if something has been written after the opening; **Avbryt**, Esc or an empty text leaves it unchecked.
-- Once checked, **Redigera promptinstruktioner** opens the current instruction without unchecking the box. **Klar** applies the edited text; clearing the text and choosing **Klar** unchecks the box. **Avbryt**, Esc or clicking the backdrop keeps both the earlier instruction and the checked state.
-- Clicking the checkbox when checked unchecks it and hides the editing link, without opening the editor. The text is kept.
-- The text is remembered in the browser's `localStorage` between visits, so clicking the box again opens the editor with the last text. The box itself always starts unchecked.
+- Checking **Anpassad** selects the analysis and reveals **Redigera promptinstruktioner** without opening the editor. Clicking the link opens the current instruction.
+- The checkbox label shows the applied saved instruction's name (up to 30 characters including an ellipsis, with the full name on hover), **Egen instruktion** for unnamed text, or **Ingen instruktion vald** if empty. An old applied text is matched against saved instructions if possible.
+- **Klar** applies the text without changing the checkbox. **Avbryt**, Esc or clicking the backdrop keeps the applied text and selection.
+- If the box is checked but the instruction is empty, the page asks the user to choose or write one and disables **Ladda upp** until the instruction is supplied or the box is unchecked.
+- Unchecking hides the editor link but retains the text and its name. The text and name are remembered in the browser's `localStorage`; the checkbox always starts unchecked.
 
 The server rejects a request with the custom analysis checked but nothing written after the opening.
 
@@ -546,7 +547,7 @@ All three instructions are capped at 20 000 characters, like the summary instruc
 
 In the editor, any edited instruction can be saved under a name with **Spara som…** and picked again later from the **Sparade instruktioner** menu at the top of the editor; **Ta bort** deletes the one selected. This works for all four instructions - summary, follow-up questions, speakers and the custom analysis - and each has its own list, so a saved custom analysis such as "Beslutslista" does not appear among the speaker instructions.
 
-- Picking a saved instruction only fills in the field. **Klar** applies it as usual, and for **Anpassad** that is what checks the box.
+- Picking a saved instruction only fills in the field. **Klar** applies it as usual; for **Anpassad**, it also updates the checkbox label with the applied saved name.
 - Saving an existing name asks before replacing it. A text that is empty or equal to the standard text cannot be saved.
 - Up to 20 instructions per kind, with names of up to 60 characters.
 - The lists are kept in the browser's `localStorage` (`jbg_saved_prompts_summary`, `_questions`, `_speakers`, `_custom`), so they belong to one browser on one computer and are never sent to the server. Instructions the whole team should have belong in `policy/prompt_policy.json` instead.

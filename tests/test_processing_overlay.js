@@ -189,7 +189,7 @@ test('failed manual attempts leave retry available, including missing result and
 
 // The API-key controls are independent of network requests and the prompt
 // editor's stored texts. Exercise the same setup function used on page load.
-function setupKeyOptions(key = '') {
+function setupKeyOptions(key = '', customPromptText = '') {
     const nodes = new Map();
     function node(id) {
         if (!nodes.has(id)) nodes.set(id, {
@@ -215,7 +215,7 @@ function setupKeyOptions(key = '') {
     });
     node('raw').checked = true;
     node('apiKey').value = key;
-    const context = vm.createContext({ document: {
+    const context = vm.createContext({ customPromptText, customPromptName: '', savedPromptsFor: () => [], document: {
         getElementById: node,
         querySelectorAll: () => radios,
         querySelector(selector) {
@@ -223,7 +223,7 @@ function setupKeyOptions(key = '') {
             return node(selector.match(/value="([^"]+)"/)[1]);
         },
     } });
-    const setupSource = source.slice(source.indexOf('function refreshCustomOptions()'),
+    const setupSource = source.slice(source.indexOf('function matchingCustomPromptName('),
         source.indexOf('document.addEventListener("DOMContentLoaded"'));
     vm.runInContext(setupSource + '\nsetUpApiKeyOptions();', context);
     return node;
@@ -288,9 +288,11 @@ test('removing the key preserves timestamps but switches marked text to raw', ()
 });
 
 // Run the actual prompt editor and custom-selection handlers in a minimal DOM.
-function setupCustomEditor(savedText = '') {
+function setupCustomEditor(savedText = '', savedList = [], savedName = '') {
     const nodes = new Map(), storage = new Map();
     if (savedText) storage.set('jbg_custom_prompt', savedText);
+    if (savedName) storage.set('jbg_custom_prompt_name', savedName);
+    if (savedList.length) storage.set('jbg_saved_prompts_custom', JSON.stringify(savedList));
     function node(id) {
         if (!nodes.has(id)) nodes.set(id, {
             checked: false, disabled: false, hidden: false, value: '', style: {}, events: {},
@@ -298,7 +300,7 @@ function setupCustomEditor(savedText = '') {
             fire(event, data = {}) { this.events[event](data); },
             replaceChildren() {}, focus() {}, setSelectionRange() {},
             getBoundingClientRect() { return { top: 200 }; },
-            showModal() { this.open = true; }, close() { this.open = false; },
+            open: false, showModal() { this.open = true; }, close() { this.open = false; },
         });
         return nodes.get(id);
     }
@@ -313,9 +315,9 @@ function setupCustomEditor(savedText = '') {
     });
     // The setup functions themselves do not need the startup network requests.
     const editorSource = source.slice(0, source.indexOf('fetch("/config")'));
-    const refreshSource = source.slice(source.indexOf('function refreshCustomOptions()'),
+    const refreshSource = source.slice(source.indexOf('function matchingCustomPromptName('),
         source.indexOf('function setUpApiKeyOptions()'));
-    vm.runInContext(editorSource + refreshSource + '\ncustomPromptText = readStored(CUSTOM_PROMPT_STORAGE_KEY).trim();'
+    vm.runInContext(editorSource + refreshSource + '\ncustomPromptText = readStored(CUSTOM_PROMPT_STORAGE_KEY).trim(); customPromptName = readStored(CUSTOM_PROMPT_NAME_STORAGE_KEY);'
         + '\nsetUpPromptEditorDialog(); setUpCustomAnalysis();', context);
     const checkbox = node('optCustom');
     const link = node('openCustomEditor');
@@ -330,36 +332,65 @@ function setupCustomEditor(savedText = '') {
         esc() { dialog.fire('cancel', { preventDefault() {} }); },
         backdrop() { dialog.fire('click', { target: dialog }); },
         appliedText() { return vm.runInContext('customPromptText', context); },
+        select(name) { node('savedPromptSelect').value = name; node('savedPromptSelect').fire('change'); },
     };
 }
 
-test('custom first selection opens editor and cancelling leaves it unchecked', () => {
+test('custom selection reveals editor link without opening dialog', () => {
     const s = setupCustomEditor('Tidigare instruktion');
     assert.equal(s.checkbox.checked, false);
     assert.equal(s.node('customOptions').hidden, true);
     assert.equal(s.link.disabled, true);
+    assert.equal(s.node('customAnalysisLabel').textContent, 'Anpassad: Egen instruktion');
     s.toggle();
+    assert.equal(s.dialog.open, false);
+    assert.equal(s.checkbox.checked, true);
+    assert.equal(s.node('customOptions').hidden, false);
+    assert.equal(s.node('button').disabled, false);
+    s.edit();
     assert.equal(s.dialog.open, true);
-    assert.equal(s.checkbox.checked, false);
     assert.equal(s.text.value, 'Tidigare instruktion');
     assert.notEqual(s.node('promptEditorPrefix').textContent, '');
     s.text.value = 'Förkastad ändring';
     s.cancel();
     assert.equal(s.dialog.open, false);
-    assert.equal(s.checkbox.checked, false);
-    assert.equal(s.node('customOptions').hidden, true);
+    assert.equal(s.checkbox.checked, true);
     assert.equal(s.appliedText(), 'Tidigare instruktion');
     assert.equal(s.storage.get('jbg_custom_prompt'), 'Tidigare instruktion');
+});
+
+test('missing custom instruction blocks upload only while selected', () => {
+    const savedList = [{ name: 'Sparad men inte vald', text: 'En text' }];
+    const s = setupCustomEditor('', savedList);
+    assert.equal(s.node('customAnalysisLabel').textContent, 'Anpassad: Ingen instruktion vald');
+    assert.equal(s.node('button').disabled, false);
+    s.toggle();
+    assert.equal(s.dialog.open, false);
+    assert.equal(s.node('customPromptWarning').hidden, false);
+    assert.equal(s.node('button').disabled, true);
+    s.edit();
+    s.cancel();
+    assert.equal(s.checkbox.checked, true);
+    assert.equal(s.node('button').disabled, true);
+    s.toggle();
+    assert.equal(s.node('customPromptWarning').hidden, true);
+    assert.equal(s.node('button').disabled, false);
+    s.node('audioFile').disabled = true;
+    s.toggle();
+    s.toggle();
+    assert.equal(s.node('button').disabled, true);
 });
 
 test('custom link edits selected prompt; all cancel paths retain applied selection', () => {
     const s = setupCustomEditor();
     s.toggle();
+    s.edit();
     s.text.value = 'Sammanställ beslut';
     s.apply();
     assert.equal(s.checkbox.checked, true);
     assert.equal(s.node('customOptions').hidden, false);
     assert.equal(s.link.disabled, false);
+    assert.equal(s.node('button').disabled, false);
     for (const cancel of [s.cancel, s.esc, s.backdrop]) {
         s.edit();
         assert.equal(s.dialog.open, true);
@@ -382,10 +413,9 @@ test('custom link edits selected prompt; all cancel paths retain applied selecti
     assert.equal(s.storage.get('jbg_custom_prompt'), 'Lista beslut och ansvariga');
 });
 
-test('custom deselection retains text, but applying empty text clears it and hides link', () => {
+test('custom deselection retains text; applying empty text keeps selection but blocks upload', () => {
     const s = setupCustomEditor('Tidigare instruktion');
     s.toggle();
-    s.apply();
     s.toggle();
     assert.equal(s.dialog.open, false);
     assert.equal(s.checkbox.checked, false);
@@ -394,13 +424,62 @@ test('custom deselection retains text, but applying empty text clears it and hid
     assert.equal(s.appliedText(), 'Tidigare instruktion');
     assert.equal(s.storage.get('jbg_custom_prompt'), 'Tidigare instruktion');
     s.toggle();
-    s.apply();
     s.edit();
     s.text.value = '  ';
     s.apply();
     assert.equal(s.appliedText(), '');
     assert.equal(s.storage.has('jbg_custom_prompt'), false);
-    assert.equal(s.checkbox.checked, false);
-    assert.equal(s.node('customOptions').hidden, true);
-    assert.equal(s.link.disabled, true);
+    assert.equal(s.checkbox.checked, true);
+    assert.equal(s.node('customOptions').hidden, false);
+    assert.equal(s.link.disabled, false);
+    assert.equal(s.node('customPromptWarning').hidden, false);
+    assert.equal(s.node('button').disabled, true);
+});
+
+test('saved custom name is matched, truncated, and retained by name across reload', () => {
+    const longName = 'En väldigt lång instruktion om beslut och ansvariga';
+    const list = [{ name: 'Beslut', text: 'Lista beslut' }, { name: longName, text: 'Lista beslut' }];
+    const s = setupCustomEditor('Lista beslut', list);
+    assert.equal(s.node('customAnalysisLabel').textContent, 'Anpassad: Beslut');
+    s.toggle();
+    s.edit();
+    assert.equal(s.node('savedPromptSelect').value, 'Beslut');
+    s.select(longName);
+    // Choosing in the editor is not yet applying.
+    assert.equal(s.node('customAnalysisLabel').textContent, 'Anpassad: Beslut');
+    s.apply();
+    assert.equal(s.node('customAnalysisLabel').textContent, 'Anpassad: ' + longName.slice(0, 29) + '…');
+    assert.equal(s.node('customAnalysisLabel').title, longName);
+    assert.equal(s.storage.get('jbg_custom_prompt_name'), longName);
+    const reloaded = setupCustomEditor('Lista beslut', list, longName);
+    assert.equal(reloaded.node('customAnalysisLabel').title, longName);
+    assert.equal(reloaded.checkbox.checked, false);
+    reloaded.toggle();
+    reloaded.edit();
+    assert.equal(reloaded.node('savedPromptSelect').value, longName);
+    reloaded.text.value = 'Ändrad text';
+    reloaded.text.fire('input');
+    reloaded.apply();
+    assert.equal(reloaded.node('customAnalysisLabel').textContent, 'Anpassad: Egen instruktion');
+    assert.equal(reloaded.storage.has('jbg_custom_prompt_name'), false);
+});
+
+test('removing API key unblocks an empty custom analysis selection', () => {
+    const node = setupKeyOptions('sk-test');
+    node('optCustom').checked = true;
+    node('optSummary').fire('change');
+    assert.equal(node('button').disabled, true);
+    node('apiKey').value = '';
+    node('apiKey').fire('input');
+    assert.equal(node('optCustom').checked, false);
+    assert.equal(node('button').disabled, false);
+    assert.equal(node('customPromptWarning').hidden, true);
+});
+
+test('upload does not start when custom analysis is selected with no instruction', async () => {
+    const s = setup([]);
+    s.node('optCustom').checked = true;
+    await s.upload();
+    assert.equal(s.calls.length, 0);
+    assert.equal(s.node('spinner-container').hidden, true);
 });

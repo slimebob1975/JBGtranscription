@@ -91,10 +91,11 @@
                     <span id="questionsPromptState" class="summary-prompt-state" hidden></span>
                 </div>
             </div>
-            <label><input type="checkbox" id="optCustom" disabled title="En egen analys, till exempel av en mötesinspelning. Klicka för att skriva vad som ska göras. Rutan förblir ikryssad bara om du har skrivit något"> Anpassad</label>
+            <label><input type="checkbox" id="optCustom" disabled title="En egen analys, till exempel av en mötesinspelning. Markera rutan för att välja analysen och använd redigeringslänken för att ändra instruktionen"> <span id="customAnalysisLabel">Anpassad: Ingen instruktion vald</span></label>
             <div id="customOptions" class="summary-options" hidden>
                 <div class="summary-prompt-footer">
                     <button type="button" id="openCustomEditor" class="link-button" disabled>Redigera promptinstruktioner</button>
+                    <span id="customPromptWarning" class="summary-prompt-state" role="status" hidden>Välj eller skriv en instruktion innan du laddar upp.</span>
                 </div>
             </div>
         </fieldset>

@@ -40,6 +40,8 @@ class ProcessingOverlayTests(unittest.TestCase):
         self.assertIn('id="customOptions" class="summary-options" hidden', html)
         self.assertIn('id="openCustomEditor" class="link-button" disabled', html)
         self.assertLess(html.index('id="optCustom"'), html.index('id="customOptions"'))
+        self.assertIn('id="customAnalysisLabel">Anpassad: Ingen instruktion vald', html)
+        self.assertIn('id="customPromptWarning" class="summary-prompt-state" role="status" hidden', html)
 
     @unittest.skipUnless(shutil.which('node'), 'Node.js is optional for GUI lifecycle tests')
     def test_javascript_lifecycle(self):

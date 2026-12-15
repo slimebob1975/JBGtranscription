@@ -16,6 +16,7 @@ const SUMMARY_STYLE_STORAGE_KEY = "jbg_summary_style";
 const QUESTIONS_PROMPT_STORAGE_KEY = "jbg_questions_prompt";
 const SPEAKERS_PROMPT_STORAGE_KEY = "jbg_speakers_prompt";
 const CUSTOM_PROMPT_STORAGE_KEY = "jbg_custom_prompt";
+const CUSTOM_PROMPT_NAME_STORAGE_KEY = "jbg_custom_prompt_name";
 
 // Used only if /analysis_prompts cannot be reached; the server always puts its
 // own copy of the opening first.
@@ -39,6 +40,7 @@ let analysisDefaults = null;
 let questionsPromptText = "";
 let speakersPromptText = "";
 let customPromptText = "";
+let customPromptName = "";
 
 function readStored(key) {
     try {
@@ -214,14 +216,15 @@ const editorTargets = {
         text: () => customPromptText,
         standard: () => "",
         resetLabel: "Rensa texten",
-        trigger: () => document.getElementById(
-            document.getElementById("optCustom").checked ? "openCustomEditor" : "optCustom"
-        ),
-        // Checked only if something has been written after the fixed opening.
+        trigger: () => document.getElementById("openCustomEditor"),
+        // Applying text never changes the user's selection.
         apply: text => {
             customPromptText = (text || "").trim();
             writeStored(CUSTOM_PROMPT_STORAGE_KEY, customPromptText);
-            document.getElementById("optCustom").checked = customPromptText !== "";
+            customPromptName = matchingCustomPromptName(
+                document.getElementById("savedPromptSelect").value
+            );
+            writeStored(CUSTOM_PROMPT_NAME_STORAGE_KEY, customPromptName);
             refreshCustomOptions();
         },
     },
@@ -435,7 +438,9 @@ function openPromptEditor(key) {
     textarea.maxLength = summaryPromptMaxLength;
     textarea.value = target.text();
     refreshEditorReset();
-    refreshSavedPrompts();
+    const selectedName = key === "custom" ? matchingCustomPromptName(customPromptName) : "";
+    lastPickedSavedName = selectedName;
+    refreshSavedPrompts(selectedName);
 
     if (typeof dialog.showModal === "function") {
         dialog.showModal();
@@ -455,9 +460,10 @@ function closePromptEditor(apply) {
     activeEditorTarget = null;
     activeEditorKey = null;
 
-    // Cancel (including Esc and the backdrop) leaves the applied state
-    // untouched. For the first custom selection the box is still unchecked.
+    // Cancel (including Esc and the backdrop) leaves the applied text and
+    // selection untouched. Named saves/deletions can still change its label.
     if (target && apply) target.apply(textarea.value);
+    if (target === editorTargets.custom) refreshCustomOptions();
 
     if (dialog.open && typeof dialog.close === "function") {
         dialog.close();
@@ -517,22 +523,16 @@ function setUpPromptEditorDialog() {
     trackParentPageInfo();
 }
 
-// Selecting the custom analysis opens the editor. Its Redigera link allows
-// later edits without changing the selection; unchecking keeps the text.
+// The checkbox only selects the analysis; its link opens the editor.
 function setUpCustomAnalysis() {
-    const checkbox = document.getElementById("optCustom");
-    checkbox.addEventListener("change", () => {
-        if (checkbox.checked) {
-            checkbox.checked = false;      // until Klar decides
-            openPromptEditor("custom");
-        }
-        refreshCustomOptions();
-    });
+    document.getElementById("optCustom").addEventListener("change", refreshCustomOptions);
     refreshCustomOptions();
 }
 
 function setUpAnalysisPrompts() {
     customPromptText = readStored(CUSTOM_PROMPT_STORAGE_KEY).trim();
+    customPromptName = readStored(CUSTOM_PROMPT_NAME_STORAGE_KEY);
+    refreshCustomOptions();
 
     fetch("/analysis_prompts")
         .then(res => res.json())
@@ -689,10 +689,31 @@ fetch("/config")
     }
   });
 
+// Only advertise a saved name when its text still matches the applied
+// instruction. Prefer the actual chosen name; old stored texts have no name.
+function matchingCustomPromptName(preferred = "") {
+    if (!customPromptText) return "";
+    const matches = savedPromptsFor("custom").filter(entry => entry.text === customPromptText);
+    return matches.find(entry => entry.name === preferred)?.name || matches[0]?.name || "";
+}
+
 function refreshCustomOptions() {
     const checkbox = document.getElementById("optCustom");
     document.getElementById("customOptions").hidden = !checkbox.checked;
     document.getElementById("openCustomEditor").disabled = !checkbox.checked || checkbox.disabled;
+
+    const name = matchingCustomPromptName(customPromptName);
+    const characters = Array.from(name);
+    const shortName = characters.length > 30 ? characters.slice(0, 29).join("") + "…" : name;
+    const label = document.getElementById("customAnalysisLabel");
+    label.textContent = "Anpassad: " + (shortName || (customPromptText ? "Egen instruktion" : "Ingen instruktion vald"));
+    label.title = name;
+
+    // An empty selection is allowed for editing, but not for submission.
+    const missing = checkbox.checked && !customPromptText;
+    document.getElementById("customPromptWarning").hidden = !missing;
+    // The disabled file input also records the existing one-job-per-page lock.
+    document.getElementById("button").disabled = document.getElementById("audioFile").disabled || missing;
 }
 
 // A non-empty key enables model-dependent choices; it is not a validation
@@ -841,6 +862,7 @@ function stopProcessing() {
 // ✅ Upload handler
 async function uploadFile() {
     if (processingActive || document.getElementById("button").disabled) return;
+    if (document.getElementById("optCustom").checked && !customPromptText.trim()) return;
 
     // Take care of data
     const fileInput = document.getElementById("audioFile");
