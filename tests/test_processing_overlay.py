@@ -35,6 +35,12 @@ class ProcessingOverlayTests(unittest.TestCase):
         self.assertIn('aria-describedby="apiKeyHint"', html)
         self.assertIn('id="apiKeyHint"', html)
 
+    def test_custom_editor_markup(self):
+        html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
+        self.assertIn('id="customOptions" class="summary-options" hidden', html)
+        self.assertIn('id="openCustomEditor" class="link-button" disabled', html)
+        self.assertLess(html.index('id="optCustom"'), html.index('id="customOptions"'))
+
     @unittest.skipUnless(shutil.which('node'), 'Node.js is optional for GUI lifecycle tests')
     def test_javascript_lifecycle(self):
         subprocess.run(['node', '--test', str(ROOT / 'tests/test_processing_overlay.js')],

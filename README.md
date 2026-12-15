@@ -531,10 +531,11 @@ The last checkbox, **Anpassad**, runs an analysis the user describes. The instru
 
 The opening is shown above the text field but cannot be edited. The user writes only what follows it, and only that is sent, as `custom_prompt`; the server puts its own copy of the opening first. The result appears as **Anpassad analys** in the document, after the other analyses, and as its own row in the statistics and cost table. Long recordings are split and merged the same way as a summary.
 
-The checkbox works differently from the others:
+The checkbox opens the editor on first selection and then offers the same editing link as the other analyses:
 
 - Clicking it when unchecked opens the editor. **Klar** leaves it checked only if something has been written after the opening; **Avbryt**, Esc or an empty text leaves it unchecked.
-- Clicking it when checked unchecks it, without opening the editor. The text is kept.
+- Once checked, **Redigera promptinstruktioner** opens the current instruction without unchecking the box. **Klar** applies the edited text; clearing the text and choosing **Klar** unchecks the box. **Avbryt**, Esc or clicking the backdrop keeps both the earlier instruction and the checked state.
+- Clicking the checkbox when checked unchecks it and hides the editing link, without opening the editor. The text is kept.
 - The text is remembered in the browser's `localStorage` between visits, so clicking the box again opens the editor with the last text. The box itself always starts unchecked.
 
 The server rejects a request with the custom analysis checked but nothing written after the opening.

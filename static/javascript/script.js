@@ -214,15 +214,15 @@ const editorTargets = {
         text: () => customPromptText,
         standard: () => "",
         resetLabel: "Rensa texten",
-        trigger: () => document.getElementById("optCustom"),
+        trigger: () => document.getElementById(
+            document.getElementById("optCustom").checked ? "openCustomEditor" : "optCustom"
+        ),
         // Checked only if something has been written after the fixed opening.
         apply: text => {
             customPromptText = (text || "").trim();
             writeStored(CUSTOM_PROMPT_STORAGE_KEY, customPromptText);
             document.getElementById("optCustom").checked = customPromptText !== "";
-        },
-        cancel: () => {
-            document.getElementById("optCustom").checked = false;
+            refreshCustomOptions();
         },
     },
 };
@@ -455,13 +455,9 @@ function closePromptEditor(apply) {
     activeEditorTarget = null;
     activeEditorKey = null;
 
-    if (target) {
-        if (apply) {
-            target.apply(textarea.value);
-        } else if (target.cancel) {
-            target.cancel();             // Avbryt, Esc and the backdrop
-        }
-    }
+    // Cancel (including Esc and the backdrop) leaves the applied state
+    // untouched. For the first custom selection the box is still unchecked.
+    if (target && apply) target.apply(textarea.value);
 
     if (dialog.open && typeof dialog.close === "function") {
         dialog.close();
@@ -480,6 +476,8 @@ function setUpPromptEditorDialog() {
         .addEventListener("click", () => openPromptEditor("questions"));
     document.getElementById("openSpeakersEditor")
         .addEventListener("click", () => openPromptEditor("speakers"));
+    document.getElementById("openCustomEditor")
+        .addEventListener("click", () => openPromptEditor("custom"));
     document.getElementById("applyPromptEditor")
         .addEventListener("click", () => closePromptEditor(true));
     document.getElementById("cancelPromptEditor")
@@ -519,8 +517,8 @@ function setUpPromptEditorDialog() {
     trackParentPageInfo();
 }
 
-// The custom analysis has no Redigera link: checking the box always opens the
-// editor, and unchecking it keeps the text for next time.
+// Selecting the custom analysis opens the editor. Its Redigera link allows
+// later edits without changing the selection; unchecking keeps the text.
 function setUpCustomAnalysis() {
     const checkbox = document.getElementById("optCustom");
     checkbox.addEventListener("change", () => {
@@ -528,7 +526,9 @@ function setUpCustomAnalysis() {
             checkbox.checked = false;      // until Klar decides
             openPromptEditor("custom");
         }
+        refreshCustomOptions();
     });
+    refreshCustomOptions();
 }
 
 function setUpAnalysisPrompts() {
@@ -689,6 +689,12 @@ fetch("/config")
     }
   });
 
+function refreshCustomOptions() {
+    const checkbox = document.getElementById("optCustom");
+    document.getElementById("customOptions").hidden = !checkbox.checked;
+    document.getElementById("openCustomEditor").disabled = !checkbox.checked || checkbox.disabled;
+}
+
 // A non-empty key enables model-dependent choices; it is not a validation
 // of the key with OpenAI. With no key, discard only selections, not prompts.
 function setUpApiKeyOptions() {
@@ -723,6 +729,7 @@ function setUpApiKeyOptions() {
         const questions = hasKey && questionsCheckbox.checked;
         document.getElementById("questionsOptions").hidden = !questions;
         document.getElementById("openQuestionsEditor").disabled = !questions;
+        refreshCustomOptions();
 
         const chosen = document.querySelector('input[name="transcriptionFormat"]:checked');
         const speakers = hasKey && chosen !== null && chosen.value === "speakers";
@@ -874,6 +881,7 @@ async function uploadFile() {
     document.getElementById("openQuestionsEditor").disabled = true;
     document.getElementById("openSpeakersEditor").disabled = true;
     document.getElementById("optCustom").disabled = true;
+    document.getElementById("openCustomEditor").disabled = true;
     document.getElementById("button").disabled = true;
 
     try {

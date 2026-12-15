@@ -223,7 +223,7 @@ function setupKeyOptions(key = '') {
             return node(selector.match(/value="([^"]+)"/)[1]);
         },
     } });
-    const setupSource = source.slice(source.indexOf('function setUpApiKeyOptions()'),
+    const setupSource = source.slice(source.indexOf('function refreshCustomOptions()'),
         source.indexOf('document.addEventListener("DOMContentLoaded"'));
     vm.runInContext(setupSource + '\nsetUpApiKeyOptions();', context);
     return node;
@@ -232,11 +232,11 @@ function setupKeyOptions(key = '') {
 test('no API key disables all model-dependent choices at initial load', () => {
     const node = setupKeyOptions('   ');
     for (const id of ['optSummary', 'optQuestions', 'optCustom', 'modelSelect', 'marked', 'speakers',
-        'summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openSpeakersEditor']) {
+        'summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openSpeakersEditor', 'openCustomEditor']) {
         assert.equal(node(id).disabled, true, id);
     }
     for (const id of ['raw', 'timestamps']) assert.equal(node(id).disabled, false);
-    for (const id of ['summaryOptions', 'questionsOptions', 'speakersOptions']) assert.equal(node(id).hidden, true);
+    for (const id of ['summaryOptions', 'questionsOptions', 'speakersOptions', 'customOptions']) assert.equal(node(id).hidden, true);
     assert.equal(node('apiKeyHint').hidden, false);
 });
 
@@ -252,8 +252,8 @@ test('saved API key and adding/removing a key update selections and editor visib
     node('optCustom').checked = true;
     node('speakers').checked = true;
     node('speakers').fire('change');
-    for (const id of ['summaryOptions', 'questionsOptions', 'speakersOptions']) assert.equal(node(id).hidden, false);
-    for (const id of ['summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openSpeakersEditor']) {
+    for (const id of ['summaryOptions', 'questionsOptions', 'speakersOptions', 'customOptions']) assert.equal(node(id).hidden, false);
+    for (const id of ['summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openSpeakersEditor', 'openCustomEditor']) {
         assert.equal(node(id).disabled, false);
     }
     node('apiKey').value = ' ';
@@ -261,8 +261,8 @@ test('saved API key and adding/removing a key update selections and editor visib
     for (const id of aiIds) assert.equal(node(id).disabled, true, id);
     for (const id of ['optSummary', 'optQuestions', 'optCustom', 'speakers']) assert.equal(node(id).checked, false);
     assert.equal(node('raw').checked, true);
-    for (const id of ['summaryOptions', 'questionsOptions', 'speakersOptions']) assert.equal(node(id).hidden, true);
-    for (const id of ['summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openSpeakersEditor']) {
+    for (const id of ['summaryOptions', 'questionsOptions', 'speakersOptions', 'customOptions']) assert.equal(node(id).hidden, true);
+    for (const id of ['summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openSpeakersEditor', 'openCustomEditor']) {
         assert.equal(node(id).disabled, true);
     }
     node('apiKey').value = 'sk-test';
@@ -285,4 +285,122 @@ test('removing the key preserves timestamps but switches marked text to raw', ()
     node('apiKey').fire('input');
     assert.equal(node('marked').checked, false);
     assert.equal(node('raw').checked, true);
+});
+
+// Run the actual prompt editor and custom-selection handlers in a minimal DOM.
+function setupCustomEditor(savedText = '') {
+    const nodes = new Map(), storage = new Map();
+    if (savedText) storage.set('jbg_custom_prompt', savedText);
+    function node(id) {
+        if (!nodes.has(id)) nodes.set(id, {
+            checked: false, disabled: false, hidden: false, value: '', style: {}, events: {},
+            addEventListener(event, callback) { this.events[event] = callback; },
+            fire(event, data = {}) { this.events[event](data); },
+            replaceChildren() {}, focus() {}, setSelectionRange() {},
+            getBoundingClientRect() { return { top: 200 }; },
+            showModal() { this.open = true; }, close() { this.open = false; },
+        });
+        return nodes.get(id);
+    }
+    const context = vm.createContext({
+        document: { getElementById: node, createElement: () => ({}) },
+        window: { scrollY: 0, innerHeight: 800 }, console,
+        localStorage: {
+            getItem: key => storage.get(key) ?? null,
+            setItem: (key, value) => storage.set(key, value),
+            removeItem: key => storage.delete(key),
+        },
+    });
+    // The setup functions themselves do not need the startup network requests.
+    const editorSource = source.slice(0, source.indexOf('fetch("/config")'));
+    const refreshSource = source.slice(source.indexOf('function refreshCustomOptions()'),
+        source.indexOf('function setUpApiKeyOptions()'));
+    vm.runInContext(editorSource + refreshSource + '\ncustomPromptText = readStored(CUSTOM_PROMPT_STORAGE_KEY).trim();'
+        + '\nsetUpPromptEditorDialog(); setUpCustomAnalysis();', context);
+    const checkbox = node('optCustom');
+    const link = node('openCustomEditor');
+    const text = node('promptEditorText');
+    const dialog = node('promptEditor');
+    return {
+        node, checkbox, link, text, dialog, storage,
+        toggle() { checkbox.checked = !checkbox.checked; checkbox.fire('change'); },
+        edit() { assert.equal(link.disabled, false); link.fire('click'); },
+        apply() { node('applyPromptEditor').fire('click'); },
+        cancel() { node('cancelPromptEditor').fire('click'); },
+        esc() { dialog.fire('cancel', { preventDefault() {} }); },
+        backdrop() { dialog.fire('click', { target: dialog }); },
+        appliedText() { return vm.runInContext('customPromptText', context); },
+    };
+}
+
+test('custom first selection opens editor and cancelling leaves it unchecked', () => {
+    const s = setupCustomEditor('Tidigare instruktion');
+    assert.equal(s.checkbox.checked, false);
+    assert.equal(s.node('customOptions').hidden, true);
+    assert.equal(s.link.disabled, true);
+    s.toggle();
+    assert.equal(s.dialog.open, true);
+    assert.equal(s.checkbox.checked, false);
+    assert.equal(s.text.value, 'Tidigare instruktion');
+    assert.notEqual(s.node('promptEditorPrefix').textContent, '');
+    s.text.value = 'Förkastad ändring';
+    s.cancel();
+    assert.equal(s.dialog.open, false);
+    assert.equal(s.checkbox.checked, false);
+    assert.equal(s.node('customOptions').hidden, true);
+    assert.equal(s.appliedText(), 'Tidigare instruktion');
+    assert.equal(s.storage.get('jbg_custom_prompt'), 'Tidigare instruktion');
+});
+
+test('custom link edits selected prompt; all cancel paths retain applied selection', () => {
+    const s = setupCustomEditor();
+    s.toggle();
+    s.text.value = 'Sammanställ beslut';
+    s.apply();
+    assert.equal(s.checkbox.checked, true);
+    assert.equal(s.node('customOptions').hidden, false);
+    assert.equal(s.link.disabled, false);
+    for (const cancel of [s.cancel, s.esc, s.backdrop]) {
+        s.edit();
+        assert.equal(s.dialog.open, true);
+        assert.equal(s.text.value, 'Sammanställ beslut');
+        assert.equal(s.checkbox.checked, true);
+        s.text.value = 'Förkastad ändring';
+        cancel();
+        assert.equal(s.dialog.open, false);
+        assert.equal(s.checkbox.checked, true);
+        assert.equal(s.node('customOptions').hidden, false);
+        assert.equal(s.link.disabled, false);
+        assert.equal(s.appliedText(), 'Sammanställ beslut');
+        assert.equal(s.storage.get('jbg_custom_prompt'), 'Sammanställ beslut');
+    }
+    s.edit();
+    s.text.value = '  Lista beslut och ansvariga  ';
+    s.apply();
+    assert.equal(s.checkbox.checked, true);
+    assert.equal(s.appliedText(), 'Lista beslut och ansvariga');
+    assert.equal(s.storage.get('jbg_custom_prompt'), 'Lista beslut och ansvariga');
+});
+
+test('custom deselection retains text, but applying empty text clears it and hides link', () => {
+    const s = setupCustomEditor('Tidigare instruktion');
+    s.toggle();
+    s.apply();
+    s.toggle();
+    assert.equal(s.dialog.open, false);
+    assert.equal(s.checkbox.checked, false);
+    assert.equal(s.node('customOptions').hidden, true);
+    assert.equal(s.link.disabled, true);
+    assert.equal(s.appliedText(), 'Tidigare instruktion');
+    assert.equal(s.storage.get('jbg_custom_prompt'), 'Tidigare instruktion');
+    s.toggle();
+    s.apply();
+    s.edit();
+    s.text.value = '  ';
+    s.apply();
+    assert.equal(s.appliedText(), '');
+    assert.equal(s.storage.has('jbg_custom_prompt'), false);
+    assert.equal(s.checkbox.checked, false);
+    assert.equal(s.node('customOptions').hidden, true);
+    assert.equal(s.link.disabled, true);
 });

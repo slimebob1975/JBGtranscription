@@ -122,6 +122,12 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Solved
 
+- [X] Give the selected custom analysis the same Redigera promptinstruktioner
+  link as the other analyses. Selecting the checkbox still opens the editor;
+  subsequent edits do not require toggling the box. Cancelling an edit keeps
+  the applied text and selection, while applying an empty instruction
+  unchecks it. Hide the link when deselected or when the API key is removed.
+
 - [X] Apply the same API key presence check on page load and when the key
   changes. Disable the model menu, all optional analyses and model-dependent
   presentations without a key, clear selected AI options and return to raw
