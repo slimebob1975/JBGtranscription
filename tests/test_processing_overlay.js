@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../static/javascript/script.js'), 'utf8');
 const lifecycle = source.slice(source.indexOf('// The timer covers preparation'));
+const analysisHelpers = source.slice(source.indexOf('let expandedAnalysis ='), source.indexOf('// Only advertise a saved name'));
 const fileHelpers = source.slice(source.indexOf('function formatFileNumber('), source.indexOf('function updateProcessingStatus('));
 
 function setup(responses, { encrypted = false, missingFile = false, cryptoFailure = false } = {}) {
@@ -30,8 +31,8 @@ function setup(responses, { encrypted = false, missingFile = false, cryptoFailur
     let now = 1000, nextTimer = 0, downloads = 0;
     const crypto = cryptoFailure ? { subtle: { generateKey: async () => { throw Error('crypto'); } } } : require('node:crypto').webcrypto;
     const context = vm.createContext({
-        document: { getElementById: node, querySelectorAll: s => s.includes('fieldset') ? [panel] : [node('radio')],
-            querySelector: () => ({ value: 'raw' }), body: { appendChild() {} },
+        document: { getElementById: node, querySelectorAll: s => s.includes('fieldset') ? [panel] : [node('radio'), node('formatSpeakers')],
+            querySelector: () => ({ value: node('formatSpeakers').checked ? 'speakers' : 'raw' }), body: { appendChild() {} },
             createElement: () => ({ style: {}, click() { downloads++; filenames.push(this.download); }, remove() {} }) },
         performance: { now: () => now }, setInterval: fn => { timers.set(++nextTimer, fn); return nextTimer; },
         clearInterval: id => timers.delete(id), setTimeout: fn => { queueMicrotask(fn); },
@@ -59,7 +60,7 @@ function setup(responses, { encrypted = false, missingFile = false, cryptoFailur
                 blob: async () => { if (response.badBlob) throw Error('body'); return new Blob(['docx']); }, text: async () => '' };
         },
     });
-    vm.runInContext(lifecycle, context);
+    vm.runInContext(analysisHelpers + lifecycle, context);
     return { node, panel, calls, timers, alerts, filenames, context, refreshFile: () => vm.runInContext('refreshFileInfo()', context), retry: () => vm.runInContext('retryDownloadResult()', context), upload: () => vm.runInContext('uploadFile()', context),
         tick: ms => { now += ms; for (const fn of timers.values()) fn(); }, downloads: () => downloads };
 }
@@ -203,14 +204,20 @@ function setupKeyOptions(key = '', customPromptText = '') {
     function node(id) {
         if (!nodes.has(id)) nodes.set(id, {
             checked: false, disabled: false, hidden: false, value: '',
-            events: {}, addEventListener(event, callback) { this.events[event] = callback; },
+            events: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(event, callback) { this.events[event] = callback; },
             fire(event) { this.events[event](); },
+            click() {
+                if (this.disabled) return;
+                this.checked = this.id === 'formatSpeakers' ? true : !this.checked;
+                this.fire('change');
+            },
         });
         return nodes.get(id);
     }
     const radios = ['raw', 'timestamps', 'marked', 'speakers'].map(value => {
         const radio = node(value);
         radio.value = value;
+        radio.id = value === 'speakers' ? 'formatSpeakers' : value;
         let checked = false;
         // Match native radio group behaviour when changing .checked.
         Object.defineProperty(radio, 'checked', {
@@ -225,7 +232,7 @@ function setupKeyOptions(key = '', customPromptText = '') {
     node('raw').checked = true;
     node('apiKey').value = key;
     const context = vm.createContext({ customPromptText, customPromptName: '', savedPromptsFor: () => [], document: {
-        getElementById: node,
+        getElementById: id => node(id === 'formatSpeakers' ? 'speakers' : id),
         querySelectorAll: () => radios,
         querySelector(selector) {
             if (selector.endsWith(':checked')) return radios.find(r => r.checked) || null;
@@ -234,7 +241,7 @@ function setupKeyOptions(key = '', customPromptText = '') {
     } });
     const setupSource = source.slice(source.indexOf('function matchingCustomPromptName('),
         source.indexOf('document.addEventListener("DOMContentLoaded"'));
-    vm.runInContext(fileHelpers + setupSource + '\nsetUpApiKeyOptions();', context);
+    vm.runInContext(analysisHelpers + fileHelpers + setupSource + '\nsetUpApiKeyOptions();', context);
     return node;
 }
 
@@ -256,14 +263,23 @@ test('saved API key and adding/removing a key update selections and editor visib
     assert.equal(node('apiKeyHint').hidden, true);
     node('optSummary').checked = true;
     node('optSummary').fire('change');
+    assert.equal(node('summaryOptions').hidden, false);
     node('optQuestions').checked = true;
     node('optQuestions').fire('change');
+    assert.equal(node('summaryOptions').hidden, true);
+    assert.equal(node('questionsOptions').hidden, false);
     node('optCustom').checked = true;
+    node('optCustom').fire('change');
+    assert.equal(node('questionsOptions').hidden, true);
+    assert.equal(node('customOptions').hidden, false);
     node('speakers').checked = true;
     node('speakers').fire('change');
-    for (const id of ['summaryOptions', 'questionsOptions', 'speakersOptions', 'customOptions']) assert.equal(node(id).hidden, false);
-    for (const id of ['summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openSpeakersEditor', 'openCustomEditor']) {
-        assert.equal(node(id).disabled, false);
+    assert.equal(node('customOptions').hidden, true);
+    assert.equal(node('speakersOptions').hidden, false);
+    for (const id of ['optSummary', 'optQuestions', 'optCustom', 'speakers']) assert.equal(node(id).checked, true);
+    assert.equal(node('openSpeakersEditor').disabled, false);
+    for (const id of ['summaryStyle', 'openSummaryEditor', 'openQuestionsEditor', 'openCustomEditor']) {
+        assert.equal(node(id).disabled, true);
     }
     node('apiKey').value = ' ';
     node('apiKey').fire('input');
@@ -304,7 +320,8 @@ function setupCustomEditor(savedText = '', savedList = [], savedName = '') {
     if (savedList.length) storage.set('jbg_saved_prompts_custom', JSON.stringify(savedList));
     function node(id) {
         if (!nodes.has(id)) nodes.set(id, {
-            checked: false, disabled: false, hidden: false, value: '', style: {}, events: {},
+            checked: false, disabled: false, hidden: false, value: '', style: {}, events: {}, attrs: {},
+            setAttribute(k, v) { this.attrs[k] = v; },
             addEventListener(event, callback) { this.events[event] = callback; },
             fire(event, data = {}) { this.events[event](data); },
             replaceChildren() {}, focus() {}, setSelectionRange() {},
@@ -314,7 +331,7 @@ function setupCustomEditor(savedText = '', savedList = [], savedName = '') {
         return nodes.get(id);
     }
     const context = vm.createContext({
-        document: { getElementById: node, createElement: () => ({}) },
+        document: { getElementById: node, createElement: () => ({}), querySelectorAll: () => [] },
         window: { scrollY: 0, innerHeight: 800 }, console,
         localStorage: {
             getItem: key => storage.get(key) ?? null,
@@ -326,8 +343,8 @@ function setupCustomEditor(savedText = '', savedList = [], savedName = '') {
     const editorSource = source.slice(0, source.indexOf('fetch("/config")'));
     const refreshSource = source.slice(source.indexOf('function matchingCustomPromptName('),
         source.indexOf('function setUpApiKeyOptions()'));
-    vm.runInContext(editorSource + refreshSource + fileHelpers + '\ncustomPromptText = readStored(CUSTOM_PROMPT_STORAGE_KEY).trim(); customPromptName = readStored(CUSTOM_PROMPT_NAME_STORAGE_KEY);'
-        + '\nsetUpPromptEditorDialog(); setUpCustomAnalysis();', context);
+    vm.runInContext(editorSource + analysisHelpers + refreshSource + fileHelpers + '\ncustomPromptText = readStored(CUSTOM_PROMPT_STORAGE_KEY).trim(); customPromptName = readStored(CUSTOM_PROMPT_NAME_STORAGE_KEY);'
+        + '\nsetUpPromptEditorDialog(); setUpAnalysisSections(); refreshCustomOptions();', context);
     const checkbox = node('optCustom');
     const link = node('openCustomEditor');
     const text = node('promptEditorText');
@@ -476,7 +493,7 @@ test('saved custom name is matched, truncated, and retained by name across reloa
 test('removing API key unblocks an empty custom analysis selection', () => {
     const node = setupKeyOptions('sk-test');
     node('optCustom').checked = true;
-    node('optSummary').fire('change');
+    node('optCustom').fire('change');
     assert.equal(node('button').disabled, true);
     node('apiKey').value = '';
     node('apiKey').fire('input');
@@ -575,4 +592,105 @@ test('upload rechecks a file even without a selection change event', async () =>
     assert.equal(s.calls.length, 0);
     assert.equal(s.node('button').disabled, true);
     assert.equal(s.node('spinner-container').hidden, true);
+});
+
+test('selected analysis settings can reopen and collapse independently of selections', () => {
+    const node = setupKeyOptions('sk-test', 'Lista beslut');
+    for (const id of ['optSummary', 'optQuestions', 'optCustom']) {
+        node(id).checked = true;
+        node(id).fire('change');
+    }
+    assert.equal(node('customOptions').hidden, false);
+    assert.equal(node('summaryOptions').hidden, true);
+    assert.equal(node('questionsOptions').hidden, true);
+    node('toggleSummaryOptions').fire('click');
+    assert.equal(node('summaryOptions').hidden, false);
+    assert.equal(node('toggleSummaryOptions').attrs['aria-expanded'], 'true');
+    assert.equal(node('customOptions').hidden, true);
+    assert.equal(node('toggleCustomOptions').attrs['aria-expanded'], 'false');
+    node('toggleSummaryOptions').fire('click');
+    assert.equal(node('summaryOptions').hidden, true);
+    assert.equal(node('toggleSummaryOptions').attrs['aria-expanded'], 'false');
+    for (const id of ['optSummary', 'optQuestions', 'optCustom']) assert.equal(node(id).checked, true);
+    node('toggleQuestionsOptions').fire('click');
+    node('optQuestions').checked = false;
+    node('optQuestions').fire('change');
+    assert.equal(node('questionsOptions').hidden, true);
+    assert.equal(node('toggleQuestionsOptions').hidden, false);
+    assert.equal(node('toggleQuestionsOptions').disabled, false);
+    assert.equal(node('optSummary').checked, true);
+    assert.equal(node('optCustom').checked, true);
+});
+
+test('missing custom instruction stays visible when another panel opens', () => {
+    const node = setupKeyOptions('sk-test');
+    node('optCustom').checked = true;
+    node('optCustom').fire('change');
+    node('optSummary').checked = true;
+    node('optSummary').fire('change');
+    assert.equal(node('customOptions').hidden, true);
+    assert.equal(node('customPromptWarning').hidden, false);
+    assert.equal(node('button').disabled, true);
+});
+
+test('starting upload collapses all settings but keeps selected analyses in POST', async () => {
+    const s = setup([uploaded(), done(), { status: 200 }]);
+    s.context.customPromptText = 'Lista beslut';
+    s.context.currentSummaryStyle = () => 'enkel';
+    s.context.summaryPromptText = 'Sammanfatta tydligt';
+    for (const id of ['optSummary', 'optQuestions', 'optCustom', 'formatSpeakers']) s.node(id).checked = true;
+    vm.runInContext('expandedAnalysis = "summary"; refreshAnalysisOptions();', s.context);
+    assert.equal(s.node('summaryOptions').hidden, false);
+    await s.upload();
+    for (const id of ['summaryOptions', 'questionsOptions', 'customOptions', 'speakersOptions']) {
+        assert.equal(s.node(id).hidden, true, id);
+    }
+    for (const id of ['toggleSummaryOptions', 'toggleQuestionsOptions', 'toggleCustomOptions', 'toggleSpeakersOptions']) {
+        assert.equal(s.node(id).hidden, false, id);
+        assert.equal(s.node(id).disabled, true, id);
+        assert.equal(s.node(id).attrs['aria-expanded'], 'false', id);
+    }
+    for (const id of ['optSummary', 'optQuestions', 'optCustom', 'formatSpeakers']) assert.equal(s.node(id).checked, true);
+    const body = s.calls[0].opts.body;
+    assert.equal(body.get('summarize'), 'true');
+    assert.equal(body.get('summary_style'), 'enkel');
+    assert.equal(body.get('summary_prompt'), 'Sammanfatta tydligt');
+    assert.equal(body.get('transcription_format'), 'speakers');
+    assert.equal(body.get('questions'), 'true');
+    assert.equal(body.get('custom_analysis'), 'true');
+    assert.equal(body.get('custom_prompt'), 'Lista beslut');
+});
+
+test('clicking analysis names selects unchecked options and toggles only settings once checked', () => {
+    const node = setupKeyOptions('sk-test', 'Lista beslut');
+    node('toggleSummaryOptions').fire('click');
+    assert.equal(node('optSummary').checked, true);
+    assert.equal(node('summaryOptions').hidden, false);
+    node('toggleCustomOptions').fire('click');
+    assert.equal(node('optCustom').checked, true);
+    assert.equal(node('customOptions').hidden, false);
+    assert.equal(node('summaryOptions').hidden, true);
+    node('toggleSummaryOptions').fire('click');
+    assert.equal(node('optSummary').checked, true);
+    assert.equal(node('optCustom').checked, true);
+    assert.equal(node('summaryOptions').hidden, false);
+    node('toggleSummaryOptions').fire('click');
+    assert.equal(node('optSummary').checked, true);
+    assert.equal(node('summaryOptions').hidden, true);
+    node('optSummary').click();
+    assert.equal(node('optSummary').checked, false);
+    assert.equal(node('summaryOptions').hidden, true);
+    assert.equal(node('optCustom').checked, true);
+    node('toggleSpeakersOptions').fire('click');
+    assert.equal(node('speakers').checked, true);
+    assert.equal(node('raw').checked, false);
+    assert.equal(node('speakersOptions').hidden, false);
+    node('toggleSpeakersOptions').fire('click');
+    assert.equal(node('speakers').checked, true);
+    assert.equal(node('speakersOptions').hidden, true);
+    node('apiKey').value = '';
+    node('apiKey').fire('input');
+    assert.equal(node('toggleSummaryOptions').disabled, true);
+    node('toggleSummaryOptions').fire('click');
+    assert.equal(node('optSummary').checked, false);
 });

@@ -338,6 +338,68 @@ form button:disabled:hover {
     color: #333;
 }
 
+/* Selected analyses stay checked when their detail panel is collapsed. */
+.analysis-option-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    margin-bottom: 0.15rem;
+}
+
+.analysis-option-row > input {
+    flex: none;
+    margin: 0 0.1rem 0 0.25rem;
+}
+
+.analysis-option-row .analysis-options-toggle {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: #333;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.analysis-option-row .analysis-options-toggle:not(:disabled):hover {
+    color: #005293;
+    text-decoration: underline;
+}
+
+.analysis-option-row .analysis-options-toggle:focus-visible {
+    outline: 2px solid #005293;
+    outline-offset: 2px;
+}
+
+.analysis-option-row .analysis-options-toggle:disabled {
+    background: none;
+    box-shadow: none;
+    color: #333;
+    opacity: 1;
+    cursor: default;
+}
+
+/* A small chevron indicates whether a selected, editable section is open. */
+.analysis-option-row > input:checked + .analysis-options-toggle:not(:disabled)::after {
+    content: "";
+    display: inline-block;
+    width: 0.35em;
+    height: 0.35em;
+    margin-left: 0.5em;
+    border-right: 1.5px solid #005293;
+    border-bottom: 1.5px solid #005293;
+    transform: translateY(-0.1em) rotate(-45deg);
+}
+
+.analysis-option-row > input:checked + .analysis-options-toggle[aria-expanded="true"]::after {
+    transform: translateY(-0.15em) rotate(45deg);
+}
+
+#customPromptWarning {
+    margin: 0.2rem 0 0 1.5rem;
+}
+
 /* === Redigerbar sammanfattningsinstruktion === */
 .summary-options {
     margin: 0.5rem 0 0 1.5rem;

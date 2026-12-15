@@ -122,6 +122,12 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Solved
 
+- [X] Keep at most one analysis or speaker-presentation settings panel
+  expanded at a time, independently of the selected analysis checkboxes
+  and prompts. Click a selected analysis name to reopen or collapse its
+  panel without toggling its checkbox, and collapse them all once a job starts. Keep the missing custom instruction
+  warning visible independently of panel expansion.
+
 - [X] Show the allowed audio formats and upload limit, selected file name and
   size on the same row. Validate the selected file immediately and again at upload; use inline
   Swedish messages instead of validation popups and prevent invalid selections

@@ -60,6 +60,17 @@ class ProcessingOverlayTests(unittest.TestCase):
         for kind in ('success', 'warning', 'error'):
             self.assertIn(f'#status[data-kind="{kind}"]', css)
 
+    def test_analysis_section_toggles(self):
+        html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
+        for key in ('Summary', 'Questions', 'Custom', 'Speakers'):
+            panel = key.lower() + 'Options'
+            self.assertIn(f'id="toggle{key}Options" aria-controls="{panel}" aria-expanded="false" disabled', html)
+            self.assertIn(f'aria-labelledby="toggle{key}Options"', html)
+        self.assertNotIn('Visa inställningar', html)
+        self.assertNotIn('Dölj inställningar', html)
+        self.assertIn('id="formatSpeakers"', html)
+        self.assertGreater(html.index('id="customPromptWarning"'), html.index('id="customOptions"'))
+
     @unittest.skipUnless(shutil.which('node'), 'Node.js is optional for GUI lifecycle tests')
     def test_javascript_lifecycle(self):
         subprocess.run(['node', '--test', str(ROOT / 'tests/test_processing_overlay.js')],

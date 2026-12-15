@@ -523,12 +523,6 @@ function setUpPromptEditorDialog() {
     trackParentPageInfo();
 }
 
-// The checkbox only selects the analysis; its link opens the editor.
-function setUpCustomAnalysis() {
-    document.getElementById("optCustom").addEventListener("change", refreshCustomOptions);
-    refreshCustomOptions();
-}
-
 function setUpAnalysisPrompts() {
     customPromptText = readStored(CUSTOM_PROMPT_STORAGE_KEY).trim();
     customPromptName = readStored(CUSTOM_PROMPT_NAME_STORAGE_KEY);
@@ -556,7 +550,6 @@ function setUpSummaryPromptEditor() {
     const select = document.getElementById("summaryStyle");
 
     setUpPromptEditorDialog();
-    setUpCustomAnalysis();
     setUpAnalysisPrompts();
 
     // Remembered so the selection can be restored if the user cancels.
@@ -690,6 +683,65 @@ fetch("/config")
     }
   });
 
+// Opening an editor/settings panel is independent of selecting the analysis.
+let expandedAnalysis = "";
+const analysisSections = [
+    { key: "summary", selection: "optSummary", panel: "summaryOptions", toggle: "toggleSummaryOptions", editor: "openSummaryEditor" },
+    { key: "questions", selection: "optQuestions", panel: "questionsOptions", toggle: "toggleQuestionsOptions", editor: "openQuestionsEditor" },
+    { key: "custom", selection: "optCustom", panel: "customOptions", toggle: "toggleCustomOptions", editor: "openCustomEditor" },
+    { key: "speakers", selection: "formatSpeakers", panel: "speakersOptions", toggle: "toggleSpeakersOptions", editor: "openSpeakersEditor" },
+];
+
+function refreshAnalysisOptions() {
+    if (!analysisSections.some(section => {
+        const selection = document.getElementById(section.selection);
+        return section.key === expandedAnalysis && selection.checked && !selection.disabled;
+    })) expandedAnalysis = "";
+
+    analysisSections.forEach(section => {
+        const selection = document.getElementById(section.selection);
+        const available = selection.checked && !selection.disabled;
+        const open = available && expandedAnalysis === section.key;
+        const toggle = document.getElementById(section.toggle);
+        document.getElementById(section.panel).hidden = !open;
+        document.getElementById(section.editor).disabled = !open;
+        // The name remains visible even with no key or during processing.
+        // Toggling the name must never rewrite the custom prompt label.
+        toggle.disabled = selection.disabled;
+        toggle.setAttribute("aria-expanded", String(open));
+        if (section.key === "summary") document.getElementById("summaryStyle").disabled = !open;
+    });
+}
+
+function setUpAnalysisSections() {
+    analysisSections.forEach(section => {
+        const selection = document.getElementById(section.selection);
+        const toggle = document.getElementById(section.toggle);
+        // Selecting another analysis opens its options, but does not uncheck
+        // or reset the analysis that was open before it.
+        selection.addEventListener("change", () => {
+            if (selection.checked) expandedAnalysis = section.key;
+            else if (expandedAnalysis === section.key) expandedAnalysis = "";
+            refreshCustomOptions();
+        });
+        toggle.addEventListener("click", () => {
+            if (selection.disabled) return;
+            // Clicking an unselected name still selects it as a label did.
+            // Clicking a selected name only expands/collapses its settings.
+            if (!selection.checked) {
+                selection.click();
+                return;
+            }
+            expandedAnalysis = expandedAnalysis === section.key ? "" : section.key;
+            refreshAnalysisOptions();
+        });
+    });
+    // Selecting a different format unchecks the speaker radio natively.
+    document.querySelectorAll('input[name="transcriptionFormat"]').forEach(radio => {
+        if (radio.id !== "formatSpeakers") radio.addEventListener("change", refreshAnalysisOptions);
+    });
+}
+
 // Only advertise a saved name when its text still matches the applied
 // instruction. Prefer the actual chosen name; old stored texts have no name.
 function matchingCustomPromptName(preferred = "") {
@@ -700,9 +752,6 @@ function matchingCustomPromptName(preferred = "") {
 
 function refreshCustomOptions() {
     const checkbox = document.getElementById("optCustom");
-    document.getElementById("customOptions").hidden = !checkbox.checked;
-    document.getElementById("openCustomEditor").disabled = !checkbox.checked || checkbox.disabled;
-
     const name = matchingCustomPromptName(customPromptName);
     const characters = Array.from(name);
     const shortName = characters.length > 30 ? characters.slice(0, 29).join("") + "…" : name;
@@ -713,6 +762,7 @@ function refreshCustomOptions() {
     // An empty selection is allowed for editing, but not for submission.
     const missing = checkbox.checked && !customPromptText;
     document.getElementById("customPromptWarning").hidden = !missing;
+    refreshAnalysisOptions();
     refreshUploadAvailability();
 }
 
@@ -742,29 +792,12 @@ function setUpApiKeyOptions() {
             if (!hasKey && radio.checked) rawFormatRadio.checked = true;
         });
 
-        const summary = hasKey && summaryCheckbox.checked;
-        document.getElementById("summaryOptions").hidden = !summary;
-        document.getElementById("summaryStyle").disabled = !summary;
-        document.getElementById("openSummaryEditor").disabled = !summary;
-
-        const questions = hasKey && questionsCheckbox.checked;
-        document.getElementById("questionsOptions").hidden = !questions;
-        document.getElementById("openQuestionsEditor").disabled = !questions;
         refreshCustomOptions();
-
-        const chosen = document.querySelector('input[name="transcriptionFormat"]:checked');
-        const speakers = hasKey && chosen !== null && chosen.value === "speakers";
-        document.getElementById("speakersOptions").hidden = !speakers;
-        document.getElementById("openSpeakersEditor").disabled = !speakers;
     };
 
     apiKeyInput.addEventListener("input", refresh);
     apiKeyInput.addEventListener("change", refresh);
-    summaryCheckbox.addEventListener("change", refresh);
-    questionsCheckbox.addEventListener("change", refresh);
-    document.querySelectorAll('input[name="transcriptionFormat"]').forEach(
-        radio => radio.addEventListener("change", refresh)
-    );
+    setUpAnalysisSections();
     refresh();
 }
 
@@ -955,6 +988,8 @@ async function uploadFile() {
     document.getElementById("optCustom").disabled = true;
     document.getElementById("openCustomEditor").disabled = true;
     document.getElementById("button").disabled = true;
+    expandedAnalysis = "";
+    refreshAnalysisOptions();
 
     try {
         // Prepare data to send for backend

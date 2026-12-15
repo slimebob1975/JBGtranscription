@@ -166,8 +166,8 @@ Then open:
 1. Select an audio file (mp3, m4a, wav, aac, flac or ogg). The page shows the current allowed formats and upload limit, the selected filename and size together on the file-picker row, and an inline message if the file is empty, oversized or has an unsupported extension. An invalid selected file disables upload until it is replaced or cleared. These checks do not replace server-side validation or verify the actual audio contents.
 2. Enter an OpenAI API key if you want to use the optional analysis functions or the marked/speaker presentations. Without a key, these choices and the model menu are disabled. Removing the key clears the AI selections (returning a marked/speaker presentation to raw text) but keeps saved prompt instructions. Raw text and timestamps remain available. A non-empty key enables the controls; its validity is not checked at this point.
 3. Select an OpenAI model.
-4. Select the desired analysis options.
-5. Click **Ladda upp**.
+4. Select the desired analysis options. Only one selected analysis or speaker-presentation settings panel is expanded at a time. Click the name of a selected analysis to open or close its settings, independently of the checkbox; clicking an unselected name selects it and opens its settings. Collapsing a panel does not change any selection or instruction.
+5. Click **Ladda upp**. All analysis settings panels collapse while the job runs; the checked analyses and chosen instructions remain in effect.
 6. Follow the processing status in the GUI. Status messages below the action button distinguish completed downloads, warnings (for example a failed download or uncertain job status), errors and informational messages using both wording and colour.
 7. When transcription and all selected analyses are complete, the browser starts downloading the `.docx` file automatically.
 8. When the job is complete, the download button replaces **Ladda upp** above the status text. If you cannot find the document, choose **Ladda ner igen**. If the automatic download fails, choose **Försök ladda ner igen**. Neither action uploads the audio or runs the transcription or analyses again. The same result and filename are requested, and with encryption enabled the same in-memory encryption key is sent. Keep the page open: reloading or closing it loses the completed job's information and the key. A repeat download is possible only while the result is still available on the server. Reload the page when you are ready to start another job.
@@ -533,7 +533,7 @@ The opening is shown above the text field but cannot be edited. The user writes 
 
 The checkbox and editor work independently, like the other analyses:
 
-- Checking **Anpassad** selects the analysis and reveals **Redigera promptinstruktioner** without opening the editor. Clicking the link opens the current instruction.
+- Checking **Anpassad** selects the analysis and expands its settings with **Redigera promptinstruktioner** without opening the editor. Clicking the link opens the current instruction.
 - The checkbox label shows the applied saved instruction's name (up to 30 characters including an ellipsis, with the full name on hover), **Egen instruktion** for unnamed text, or **Ingen instruktion vald** if empty. An old applied text is matched against saved instructions if possible.
 - **Klar** applies the text without changing the checkbox. **Avbryt**, Esc or clicking the backdrop keeps the applied text and selection.
 - If the box is checked but the instruction is empty, the page asks the user to choose or write one and disables **Ladda upp** until the instruction is supplied or the box is unchecked.
