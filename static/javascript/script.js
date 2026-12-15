@@ -1404,8 +1404,8 @@ async function attemptResultDownload(automatic) {
     setStatus("info", "Hämtar resultatfilen…");
     try {
         await downloadResult(completedResult.fileId, completedResult.filename);
-        setStatus("success", "Transkribering och analys avslutad. Nedladdningen har startats. "
-            + "Om du inte hittar dokumentet kan du ladda ner det igen. Ladda inte om sidan.");
+        setStatus("success", "Transkribering och analys avslutad. Nedladdning sker automatiskt. "
+            + "Du kan ladda ner det igen manuellt så länge du inte laddar om sidan.");
         button.textContent = "Ladda ner igen";
     } catch (err) {
         setStatus("warning", "Resultatet är klart, men "

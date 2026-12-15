@@ -56,6 +56,8 @@ class ProcessingOverlayTests(unittest.TestCase):
         self.assertLess(html.index('id="fileSizeDisplay"'), html.index('id="fileRequirements"'))
         self.assertIn('.file-picker-input:focus-visible', css)
         self.assertIn('.file-picker-size[hidden]', css)
+        self.assertRegex(css, r'\.upload-row\s*\{[^}]*flex-wrap: wrap;[^}]*gap: 0\.75rem 1rem;')
+        self.assertRegex(css, r'\.file-picker\s*\{[^}]*flex: 0 1 18rem;[^}]*min-width: 0;[^}]*max-width: 100%;')
         self.assertIn('id="status" role="status" hidden', html)
         for kind in ('success', 'warning', 'error'):
             self.assertIn(f'#status[data-kind="{kind}"]', css)

@@ -122,6 +122,9 @@ The version number is kept only in `VERSION`, and each release is tagged
 
 ## Solved
 
+- [X] Compact the file-picker row so the encryption checkbox sits closer
+  to the file picker, and clarify the successful download status message.
+
 - [X] Export all four types of named saved instructions to a versioned JSON
   file and import them locally from any prompt editor. Validate imported
   data and the existing per-type limits before saving, keep identical

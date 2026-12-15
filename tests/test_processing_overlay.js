@@ -102,6 +102,8 @@ test('overlay, elapsed time, live status, duplicate submission, encrypted downlo
     assert.equal(s.node('button').hidden, true);
     assert.equal(s.node('retryDownload').textContent, 'Ladda ner igen');
     assert.equal(s.node('status').attrs['data-kind'], 'success');
+    assert.equal(s.node('status').textContent,
+        'Transkribering och analys avslutad. Nedladdning sker automatiskt. Du kan ladda ner det igen manuellt så länge du inte laddar om sidan.');
 });
 test('validation does not start overlay', async () => {
     const s = setup([], { missingFile: true }); await s.upload();
@@ -195,6 +197,8 @@ test('failed manual attempts leave retry available, including missing result and
     await s.retry(); clean(s);
     assert.equal(s.downloads(), 2);
     assert.equal(s.node('retryDownload').textContent, 'Ladda ner igen');
+    assert.equal(s.node('status').textContent,
+        'Transkribering och analys avslutad. Nedladdning sker automatiskt. Du kan ladda ner det igen manuellt så länge du inte laddar om sidan.');
 });
 
 // The API-key controls are independent of network requests and the prompt
