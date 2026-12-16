@@ -576,6 +576,11 @@ async def upload_audio(
     if transcription_format not in TRANSCRIPTION_FORMATS:
         raise HTTPException(status_code=400, detail="Invalid transcription format.")
     speakers = transcription_format == "speakers"
+    if transcription_format == "omit" and not (summarize or questions or custom_analysis):
+        raise HTTPException(
+            status_code=400,
+            detail="Välj minst en textanalys om transkriberingen ska utelämnas.",
+        )
 
     # The accuracy choice is a ceiling on the Whisper model. An empty value
     # means the default; an unknown one is rejected rather than guessed at.

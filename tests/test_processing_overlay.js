@@ -31,8 +31,8 @@ function setup(responses, { encrypted = false, missingFile = false, cryptoFailur
     let now = 1000, nextTimer = 0, downloads = 0;
     const crypto = cryptoFailure ? { subtle: { generateKey: async () => { throw Error('crypto'); } } } : require('node:crypto').webcrypto;
     const context = vm.createContext({
-        document: { getElementById: node, querySelectorAll: s => s.includes('fieldset') ? [panel] : [node('radio'), node('formatSpeakers')],
-            querySelector: () => ({ value: node('formatSpeakers').checked ? 'speakers' : 'raw' }), body: { appendChild() {} },
+        document: { getElementById: node, querySelectorAll: s => s.includes('fieldset') ? [panel] : [node('radio'), node('formatSpeakers'), node('formatOmit')],
+            querySelector: () => ({ value: node('formatOmit').checked ? 'omit' : node('formatSpeakers').checked ? 'speakers' : 'raw' }), body: { appendChild() {} },
             createElement: () => ({ style: {}, click() { downloads++; filenames.push(this.download); }, remove() {} }) },
         performance: { now: () => now }, setInterval: fn => { timers.set(++nextTimer, fn); return nextTimer; },
         clearInterval: id => timers.delete(id), setTimeout: fn => { queueMicrotask(fn); },
@@ -103,7 +103,7 @@ test('overlay, elapsed time, live status, duplicate submission, encrypted downlo
     assert.equal(s.node('retryDownload').textContent, 'Ladda ner igen');
     assert.equal(s.node('status').attrs['data-kind'], 'success');
     assert.equal(s.node('status').textContent,
-        'Transkribering och analys avslutad. Nedladdning sker automatiskt. Du kan ladda ner det igen manuellt så länge du inte laddar om sidan.');
+        'Transkribering och analys avslutad. Nedladdning sker automatiskt. Du kan ladda ner resultatet igen manuellt så länge du inte laddar om sidan.');
 });
 test('validation does not start overlay', async () => {
     const s = setup([], { missingFile: true }); await s.upload();
@@ -309,7 +309,7 @@ test('failed manual attempts leave retry available, including missing result and
     assert.equal(s.downloads(), 2);
     assert.equal(s.node('retryDownload').textContent, 'Ladda ner igen');
     assert.equal(s.node('status').textContent,
-        'Transkribering och analys avslutad. Nedladdning sker automatiskt. Du kan ladda ner det igen manuellt så länge du inte laddar om sidan.');
+        'Transkribering och analys avslutad. Nedladdning sker automatiskt. Du kan ladda ner resultatet igen manuellt så länge du inte laddar om sidan.');
 });
 
 // The API-key controls are independent of network requests and the prompt
@@ -334,7 +334,7 @@ function setupKeyOptions(key = '', customPromptText = '', storedPreferences = nu
         });
         return nodes.get(id);
     }
-    const radios = ['raw', 'timestamps', 'marked', 'speakers'].map(value => {
+    const radios = ['raw', 'timestamps', 'marked', 'speakers', 'omit'].map(value => {
         const radio = node(value);
         radio.value = value;
         radio.id = value === 'speakers' ? 'formatSpeakers' : value;
@@ -438,6 +438,71 @@ test('saved API key and adding/removing a key update selections and editor visib
     assert.equal(node('apiKeyHint').hidden, true);
 });
 
+test('omitting transcription requires at least one analysis, including questions alone', () => {
+    const node = setupKeyOptions('sk-test', 'Lista beslut');
+    node('omit').checked = true;
+    node('omit').fire('change');
+    assert.equal(node('omittedTranscriptionWarning').hidden, false);
+    assert.equal(node('button').disabled, true);
+    for (const id of ['optSummary', 'optQuestions', 'optCustom']) {
+        node(id).checked = true;
+        node(id).fire('change');
+        assert.equal(node('button').disabled, false, id);
+        assert.equal(node('omittedTranscriptionWarning').hidden, true, id);
+        node(id).checked = false;
+        node(id).fire('change');
+        assert.equal(node('button').disabled, true, id);
+    }
+    node('raw').checked = true;
+    node('raw').fire('change');
+    assert.equal(node('button').disabled, false);
+    assert.equal(node('omittedTranscriptionWarning').hidden, true);
+});
+
+test('omission stays selected on key removal and is restored safely without analyses', () => {
+    const node = setupKeyOptions('sk-test', '', { jbg_transcription_format: 'omit' });
+    assert.equal(node('omit').checked, true);
+    assert.equal(node('button').disabled, true);
+    node('optQuestions').checked = true;
+    node('optQuestions').fire('change');
+    assert.equal(node('button').disabled, false);
+    node('apiKey').value = '';
+    node('apiKey').fire('input');
+    assert.equal(node('omit').checked, true);
+    assert.equal(node('optQuestions').checked, false);
+    assert.equal(node('button').disabled, true);
+    assert.equal(node('omittedTranscriptionWarning').hidden, false);
+    const noKey = setupKeyOptions('', '', { jbg_transcription_format: 'omit' });
+    assert.equal(noKey('omit').checked, true);
+    assert.equal(noKey('button').disabled, true);
+});
+
+test('omit upload rechecks analysis selection and posts the correct format', async () => {
+    const s = setup([uploaded(), done(), { status: 200 }]);
+    s.node('formatOmit').checked = true;
+    await s.upload();
+    assert.equal(s.calls.length, 0);
+    assert.equal(s.node('button').disabled, true);
+    assert.equal(s.node('omittedTranscriptionWarning').hidden, false);
+    s.node('optQuestions').checked = true;
+    s.refreshFile();
+    assert.equal(s.node('button').disabled, false);
+    await s.upload();
+    assert.equal(s.calls[0].opts.body.get('transcription_format'), 'omit');
+    assert.equal(s.calls[0].opts.body.get('questions'), 'true');
+    assert.equal(s.calls[0].opts.body.get('summarize'), 'false');
+});
+
+test('omission does not bypass the missing custom instruction guard', () => {
+    const node = setupKeyOptions('sk-test');
+    node('omit').checked = true;
+    node('omit').fire('change');
+    node('optCustom').checked = true;
+    node('optCustom').fire('change');
+    assert.equal(node('customPromptWarning').hidden, false);
+    assert.equal(node('button').disabled, true);
+});
+
 test('removing the key preserves timestamps but switches marked text to raw', () => {
     const node = setupKeyOptions('sk-test');
     node('timestamps').checked = true;
@@ -476,7 +541,7 @@ function setupCustomEditor(savedText = '', savedList = [], savedName = '', { rep
     }
     const context = vm.createContext({
         document: {
-            getElementById: node, querySelectorAll: () => [],
+            getElementById: node, querySelectorAll: () => [], querySelector: () => null,
             body: { appendChild() {} },
             createElement: () => ({
                 style: {}, remove() {},

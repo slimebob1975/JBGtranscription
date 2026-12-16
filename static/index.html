@@ -66,17 +66,21 @@
                        title="Hela texten som en dialog, med en talarbeteckning före varje replik och de identifierade talarna listade sist. Beteckningarna bygger på ordval och sammanhang och kan bli fel. Du kan ändra instruktionen, till exempel för en mötesinspelning. Kräver API-nyckel" aria-labelledby="toggleSpeakersOptions">
                     <button type="button" class="analysis-options-toggle" id="toggleSpeakersOptions" aria-controls="speakersOptions" aria-expanded="false" disabled>Med talarangivelser (beta)</button>
                 </div>
-            </div>
-            <div id="speakersOptions" class="summary-options" hidden inert>
-                <div class="summary-options-clip">
-                    <div class="summary-options-content">
-                        <div class="summary-prompt-footer">
-                            <button type="button" id="openSpeakersEditor" class="link-button">Redigera promptinstruktioner</button>
-                            <span id="speakersPromptState" class="summary-prompt-state" hidden></span>
+                <div id="speakersOptions" class="summary-options" hidden inert>
+                    <div class="summary-options-clip">
+                        <div class="summary-options-content">
+                            <div class="summary-prompt-footer">
+                                <button type="button" id="openSpeakersEditor" class="link-button">Redigera promptinstruktioner</button>
+                                <span id="speakersPromptState" class="summary-prompt-state" hidden></span>
+                            </div>
                         </div>
                     </div>
                 </div>
+                <label><input type="radio" name="transcriptionFormat" value="omit" id="formatOmit"
+                       aria-describedby="omittedTranscriptionWarning"
+                       title="Ljudet transkriberas som vanligt, men själva transkriberingen tas inte med i Word-dokumentet. Välj minst en textanalys nedan."> Utelämna transkriberingen i resultatdokumentet</label>
             </div>
+            <p id="omittedTranscriptionWarning" class="summary-prompt-state" role="status" hidden>Välj minst en textanalys nedan för att utelämna transkriberingen.</p>
         </fieldset>
 
         <!-- Display checkboxes for OpenAI API call options -->

@@ -84,11 +84,17 @@ class SegmentationMixin:
     def _get_encoder_for_segmentation(self):
         try:
             return tiktoken.encoding_for_model(self.openai_model)
-        except Exception:
-            # Fallback for new / unknown models (e.g. gpt-5.*)
+        except KeyError:
+            # A newer model name may not yet be registered in tiktoken.
+            # Using the current default encoding is expected in that case.
+            logger.info(
+                "No tiktoken model mapping for '%s'; using o200k_base.", self.openai_model
+            )
+        except Exception as e:
+            # Genuine loading errors remain visible, even if a fallback works.
             logger.warning(
-                f"tiktoken.encoding_for_model('{self.openai_model}') failed, "
-                "falling back to o200k_base encoding."
+                "Could not load tiktoken encoding for '%s' (%s); trying o200k_base.",
+                self.openai_model, type(e).__name__,
             )
 
         try:
@@ -100,7 +106,7 @@ class SegmentationMixin:
             # working; it only needs to be good enough to decide where to split.
             logger.warning(
                 f"Could not load any tiktoken encoding ({e}). "
-                "Falling back to an approximate character-based token estimate."
+                "Falling back to an approximate word-based token estimate."
             )
             return ApproximateEncoder()
 

@@ -33,8 +33,8 @@ logger = JBGLogger(level="INFO").logger
 
 STATISTICS_TABLE_HEADER = ["Moment", "Modell", "Anrop", "Tokens in", "Tokens ut", "Tid"]
 # How the transcribed text is presented in the result document. Exactly one
-# form is included; the three are mutually exclusive.
-TRANSCRIPTION_FORMATS = ("raw", "timestamps", "marked", "speakers")
+# form is included (or deliberately omitted); the options are mutually exclusive.
+TRANSCRIPTION_FORMATS = ("raw", "timestamps", "marked", "speakers", "omit")
 DEFAULT_TRANSCRIPTION_FORMAT = "raw"
 TRANSCRIPTION_FORMAT_HEADINGS = {
     "raw": "Transkribering",
@@ -487,7 +487,8 @@ class DocumentMixin:
         used = self.transcriber_model_used
 
         failures = self.__dict__.get("analysis_failures", [])
-        if not used and not failures:
+        omitted = self.transcription_format == "omit"
+        if not used and not failures and not omitted:
             return ""
 
         line = f"Vald noggrannhet: {label}. Modell som användes: {used}."
@@ -503,6 +504,12 @@ class DocumentMixin:
         if self.transcription_from_cache:
             line += " Transkriberingen återanvändes från en tidigare körning av samma ljudfil."
         parts = [line] if used else []
+        if omitted:
+            parts.append(
+                "Transkriberingen har utelämnats ur resultatdokumentet på användarens begäran. "
+                "Analyserna bygger på den transkriberade texten, men kan inte kontrolleras "
+                "mot den i detta dokument."
+            )
         if failures:
             parts.append("Analysproblem:\n" + "\n".join(
                 f"{failure['task']}: {analysis_failure_text(failure)}" for failure in failures
@@ -528,7 +535,7 @@ class DocumentMixin:
     def _transcription_section(self):
         """Return the single transcription section for the result document.
 
-        The four presentations are mutually exclusive. If the chosen one is
+        The presentations are mutually exclusive. If the chosen one is
         unavailable - marking or speaker identification failed, or the model
         returned no timestamps - the raw text is used instead and the document
         says so, rather than leaving the reader with an error message where the
@@ -536,6 +543,11 @@ class DocumentMixin:
         """
         chosen = self.transcription_format if self.transcription_format in TRANSCRIPTION_FORMATS \
             else DEFAULT_TRANSCRIPTION_FORMAT
+
+        # Omission is intentional, including when every selected analysis
+        # fails. Never fall back to including text the user chose to leave out.
+        if chosen == "omit":
+            return ("", "", "plain")
 
         content = {
             "raw": self.transcription,

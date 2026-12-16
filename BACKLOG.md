@@ -31,19 +31,6 @@ The version number is kept only in `VERSION`, and each release is tagged
   - What a translated transcription means for traceability: the document
     should state that the text is a translation and keep the original
     available, since a translation cannot be checked against the audio.
-- [ ] Add a last presentation, e.g. "Ingen transkribering", for users who only
-  want the analyses and not the transcribed text in the document. With this
-  choice, a summary or the custom analysis must be selected; otherwise the
-  start button is disabled, with a short visible note saying why, rather
-  than silently not responding. The server must reject the same combination
-  for requests that do not come from the page. Points to settle:
-  - The audio is still transcribed, since the analyses need the text; only
-    the section is left out. The cache, the cost and the statistics work as
-    before.
-  - "Om transkriberingen" should state that the transcription was left out
-    by choice, so a reader of the document knows the analyses cannot be
-    checked against the text in the same file.
-  - Whether follow-up questions alone should also count as enough.
 - [ ] Consider removing speaker identification completely. The "Fråga–svar"
   summary type now covers most of what it was for, and it remains a beta
   whose labels can be wrong. Removing it means the "Med talarangivelser"
@@ -56,6 +43,18 @@ The version number is kept only in `VERSION`, and each release is tagged
 - [ ] Investigare if marking of suspected errors and timestamps in the transcribed text can be combined
 
 ## Solved
+
+- [X] Allow the user to omit the transcription from the result document.
+  Require at least one of summary, follow-up questions or custom analysis;
+  show a visible note and block invalid uploads in both browser and server.
+  Preserve the user's omission choice when the API key is removed and
+  when analyses fail; record the omission in the provenance section.
+  Transcription, caching, encryption and statistics otherwise work as before.
+
+- [X] Update tiktoken to 0.14.0 for GPT-5 model mappings; an unknown model
+  uses the default encoding with an informational log, while actual loading
+  errors still warn and the approximate fallback is retained. Clarify the
+  success status so it refers to downloading the result again.
 
 - [X] Present timestamps as bold `[hh:mm:ss]` start times in readable Word
   paragraphs, grouping consecutive Whisper segments at sentence-ending

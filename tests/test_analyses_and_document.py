@@ -65,6 +65,41 @@ class InstructionTest(unittest.TestCase):
 
 
 class PresentationTest(unittest.TestCase):
+    def test_omit_each_analysis_preserves_only_requested_content(self):
+        for choices, heading in (
+            ({"generate_summary": True}, "Sammanfattning"),
+            ({"suggest_follow_up_questions": True}, "Uppföljningsfrågor"),
+            ({"custom_analysis_prompt": "Lista beslut."}, "Anpassad analys"),
+        ):
+            with self.subTest(choices=choices), in_temp_dir():
+                fake = FakeOpenAI(answer)
+                t, document, headings = run(fake, "omit", **choices)
+                self.assertEqual(headings, [heading, "Om transkriberingen", "Statistik"])
+                self.assertEqual(len(fake.requests), 1)
+                self.assertIn(ORIGINAL, fake.requests[0]["user"])
+                self.assertEqual(t.transcription, ORIGINAL)
+                texts = [p.text for p in document.paragraphs]
+                self.assertNotIn(ORIGINAL, texts)
+                self.assertTrue(any("utelämnats ur resultatdokumentet" in text for text in texts))
+
+    def test_omit_with_failed_analysis_never_falls_back_to_raw(self):
+        def fail(system, user):
+            raise RuntimeError("API down")
+        with in_temp_dir():
+            t, document, headings = run(FakeOpenAI(fail), "omit", generate_summary=True)
+            self.assertEqual(headings, ["Sammanfattning", "Om transkriberingen"])
+            self.assertTrue(t.analysis_failures)
+            texts = [p.text for p in document.paragraphs]
+            self.assertNotIn(ORIGINAL, texts)
+            self.assertTrue(any("Analysproblem" in text for text in texts))
+            self.assertTrue(any("utelämnats ur resultatdokumentet" in text for text in texts))
+
+    def test_omit_without_analysis_rejected_before_transcription(self):
+        t = make_transcriber()
+        t.transcribe = lambda: self.fail("No analysis: must not transcribe")
+        with self.assertRaisesRegex(ValueError, "Välj minst en textanalys"):
+            t.perform_transcription_steps(transcription_format="omit")
+
     def test_timestamp_presentation_and_raw_fallback(self):
         with in_temp_dir():
             t = make_transcriber(

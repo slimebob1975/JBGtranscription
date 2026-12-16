@@ -95,6 +95,34 @@ class ServerTest(IsolatedServerTest):
         self.assertEqual((steps["custom_analysis_prompt"], steps["follow_up_prompt"]),
                          ("Lista beslut.", "Egna frågor."))
 
+    def test_omit_requires_an_analysis_before_preflight_or_job(self):
+        response, steps = self.upload(transcription_format="omit", speakers="true", suspicious="true")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Välj minst en textanalys", response.json()["detail"])
+        self.assertIsNone(steps)
+        self.openai_factory.assert_not_called()
+        self.assertEqual(main.jobs, {})
+        self.assertEqual(list(main.UPLOAD_FOLDER.iterdir()), [])
+        response, steps = self.upload(transcription_format="omit", custom_analysis="true", custom_prompt=" ")
+        self.assertEqual(response.status_code, 400)
+        self.assertIsNone(steps)
+        self.openai_factory.assert_not_called()
+
+    def test_omit_accepts_each_analysis_and_requires_key(self):
+        for data in ({"summarize": "true"}, {"questions": "true"},
+                     {"custom_analysis": "true", "custom_prompt": "Beslut"}):
+            with self.subTest(data=data):
+                self.openai_factory.reset_mock()
+                response, steps = self.upload(transcription_format="omit", **data)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(steps["transcription_format"], "omit")
+                self.assertFalse(steps["analyze_speakers"])
+                self.openai_factory.assert_called_once()
+        response, steps = self.upload(transcription_format="omit", questions="true", api_key="")
+        self.assertEqual(response.status_code, 400)
+        self.assertIsNone(steps)
+        self.assertEqual(response.json()["detail"]["code"], "openai_key_missing")
+
     def test_preflight_is_skipped_for_non_ai_formats_even_with_a_key(self):
         for presentation in ("raw", "timestamps"):
             for key in ("", "not-a-real-key"):

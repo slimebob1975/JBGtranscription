@@ -398,7 +398,8 @@ form button:disabled:hover {
     transform: translateY(-0.15em) rotate(45deg);
 }
 
-#customPromptWarning {
+#customPromptWarning,
+#omittedTranscriptionWarning {
     margin: 0.2rem 0 0 1.5rem;
 }
 
@@ -435,6 +436,11 @@ form button:disabled:hover {
     margin: 0.5rem 0 0.35rem 1.5rem;
     padding-left: 0.75rem;
     border-left: 3px solid #d9e3ec;
+}
+
+/* Speaker settings now sit inside the radio group, before the next option. */
+#speakersOptions .summary-options-content {
+    margin-left: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

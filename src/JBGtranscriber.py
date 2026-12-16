@@ -286,6 +286,10 @@ class JBGtranscriber(
             transcription_format if transcription_format in TRANSCRIPTION_FORMATS
             else DEFAULT_TRANSCRIPTION_FORMAT
         )
+        if self.transcription_format == "omit" and not (
+            generate_summary or suggest_follow_up_questions or (custom_analysis_prompt or "").strip()
+        ):
+            raise ValueError("Välj minst en textanalys om transkriberingen ska utelämnas.")
         if find_suspicious_phrases is None:
             find_suspicious_phrases = self.transcription_format == "marked"
         # Speaker identification is the work behind the "speakers" presentation.

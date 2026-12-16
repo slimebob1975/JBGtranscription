@@ -946,7 +946,10 @@ function setUpAnalysisSections() {
     });
     // Selecting a different format unchecks the speaker radio natively.
     document.querySelectorAll('input[name="transcriptionFormat"]').forEach(radio => {
-        if (radio.id !== "formatSpeakers") radio.addEventListener("change", refreshAnalysisOptions);
+        if (radio.id !== "formatSpeakers") radio.addEventListener("change", () => {
+            refreshAnalysisOptions();
+            refreshUploadAvailability();
+        });
     });
 }
 
@@ -1041,8 +1044,10 @@ function setUpUserPreferences() {
     const availableFormat = formats.find(radio => radio.value === savedFormat && !radio.disabled);
     if (availableFormat) availableFormat.checked = true;
     // Do not open the speaker settings or run a change handler during restore.
-    // If a key is missing, keep raw text and don't lose the saved preference.
+    // If a key is missing, keep raw text for marked/speaker presentations.
+    // Omission remains selectable, but cannot upload without an analysis.
     refreshAnalysisOptions();
+    refreshUploadAvailability();
 
     formats.forEach(radio => radio.addEventListener("change", () => {
         if (radio.checked && !radio.disabled) writeStored(TRANSCRIPTION_FORMAT_STORAGE_KEY, radio.value);
@@ -1109,13 +1114,20 @@ function validateAudioFile(file) {
     return "";
 }
 
+function missingAnalysisForOmittedTranscription() {
+    return document.querySelector('input[name="transcriptionFormat"]:checked')?.value === "omit"
+        && !["optSummary", "optQuestions", "optCustom"].some(id => document.getElementById(id).checked);
+}
+
 function refreshUploadAvailability() {
     const input = document.getElementById("audioFile");
     const file = input.files?.[0];
     const missingCustomPrompt = document.getElementById("optCustom").checked && !customPromptText.trim();
+    const missingAnalysis = missingAnalysisForOmittedTranscription();
+    document.getElementById("omittedTranscriptionWarning").hidden = !missingAnalysis;
     // The disabled file input also records the existing one-job-per-page lock.
     document.getElementById("button").disabled =
-        input.disabled || missingCustomPrompt || Boolean(file && validateAudioFile(file));
+        input.disabled || missingCustomPrompt || missingAnalysis || Boolean(file && validateAudioFile(file));
 }
 
 function refreshFileInfo(showMissing = false) {
@@ -1222,6 +1234,10 @@ async function readOpenAIPreflightMessage(response) {
 async function uploadFile() {
     if (processingActive || document.getElementById("button").disabled) return;
     if (document.getElementById("optCustom").checked && !customPromptText.trim()) return;
+    if (missingAnalysisForOmittedTranscription()) {
+        refreshUploadAvailability();
+        return;
+    }
 
     const fileInput = document.getElementById("audioFile");
     const file = fileInput.files?.[0];
@@ -1490,7 +1506,7 @@ async function attemptResultDownload(automatic) {
         const warning = completedResult.warning || "";
         setStatus(warning ? "warning" : "success",
             (warning || "Transkribering och analys avslutad.") + " Nedladdning sker automatiskt. "
-            + "Du kan ladda ner det igen manuellt så länge du inte laddar om sidan.");
+            + "Du kan ladda ner resultatet igen manuellt så länge du inte laddar om sidan.");
         button.textContent = "Ladda ner igen";
     } catch (err) {
         setStatus("warning", (completedResult.warning ? completedResult.warning + " " : "")
