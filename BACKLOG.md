@@ -131,7 +131,9 @@ The version number is kept only in `VERSION`, and each release is tagged
   expanded at a time, independently of the selected analysis checkboxes
   and prompts. Click a selected analysis name to reopen or collapse its
   panel without toggling its checkbox, and collapse them all once a job starts. Keep the missing custom instruction
-  warning visible independently of panel expansion.
+  warning visible independently of panel expansion. Animate the panel height,
+  opacity and chevron when switching settings; keep closing panels inactive
+  and respect reduced-motion preferences.
 
 - [X] Show the allowed audio formats and upload limit, selected file name and
   size on the same row. Validate the selected file immediately and again at upload; use inline

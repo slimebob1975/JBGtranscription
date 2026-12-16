@@ -756,26 +756,36 @@ test('upload rechecks a file even without a selection change event', async () =>
 
 test('selected analysis settings can reopen and collapse independently of selections', () => {
     const node = setupKeyOptions('sk-test', 'Lista beslut');
+    for (const id of ['summaryOptions', 'questionsOptions', 'customOptions', 'speakersOptions']) {
+        assert.equal(node(id).inert, true, id);
+    }
     for (const id of ['optSummary', 'optQuestions', 'optCustom']) {
         node(id).checked = true;
         node(id).fire('change');
     }
     assert.equal(node('customOptions').hidden, false);
+    assert.equal(node('customOptions').inert, false);
     assert.equal(node('summaryOptions').hidden, true);
+    assert.equal(node('summaryOptions').inert, true);
     assert.equal(node('questionsOptions').hidden, true);
+    assert.equal(node('questionsOptions').inert, true);
     node('toggleSummaryOptions').fire('click');
     assert.equal(node('summaryOptions').hidden, false);
+    assert.equal(node('summaryOptions').inert, false);
     assert.equal(node('toggleSummaryOptions').attrs['aria-expanded'], 'true');
     assert.equal(node('customOptions').hidden, true);
+    assert.equal(node('customOptions').inert, true);
     assert.equal(node('toggleCustomOptions').attrs['aria-expanded'], 'false');
     node('toggleSummaryOptions').fire('click');
     assert.equal(node('summaryOptions').hidden, true);
+    assert.equal(node('summaryOptions').inert, true);
     assert.equal(node('toggleSummaryOptions').attrs['aria-expanded'], 'false');
     for (const id of ['optSummary', 'optQuestions', 'optCustom']) assert.equal(node(id).checked, true);
     node('toggleQuestionsOptions').fire('click');
     node('optQuestions').checked = false;
     node('optQuestions').fire('change');
     assert.equal(node('questionsOptions').hidden, true);
+    assert.equal(node('questionsOptions').inert, true);
     assert.equal(node('toggleQuestionsOptions').hidden, false);
     assert.equal(node('toggleQuestionsOptions').disabled, false);
     assert.equal(node('optSummary').checked, true);
@@ -804,6 +814,7 @@ test('starting upload collapses all settings but keeps selected analyses in POST
     await s.upload();
     for (const id of ['summaryOptions', 'questionsOptions', 'customOptions', 'speakersOptions']) {
         assert.equal(s.node(id).hidden, true, id);
+        assert.equal(s.node(id).inert, true, id);
     }
     for (const id of ['toggleSummaryOptions', 'toggleQuestionsOptions', 'toggleCustomOptions', 'toggleSpeakersOptions']) {
         assert.equal(s.node(id).hidden, false, id);

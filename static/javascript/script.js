@@ -907,7 +907,11 @@ function refreshAnalysisOptions() {
         const available = selection.checked && !selection.disabled;
         const open = available && expandedAnalysis === section.key;
         const toggle = document.getElementById(section.toggle);
-        document.getElementById(section.panel).hidden = !open;
+        const panel = document.getElementById(section.panel);
+        panel.hidden = !open;
+        // A closing panel remains briefly visible for its CSS transition,
+        // but must stop accepting focus and interaction immediately.
+        panel.inert = !open;
         document.getElementById(section.editor).disabled = !open;
         // The name remains visible even with no key or during processing.
         // Toggling the name must never rewrite the custom prompt label.
