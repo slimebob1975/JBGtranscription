@@ -18,6 +18,7 @@ from src.JBGLogger import JBGLogger
 from src.JBGOpenAIErrors import analysis_failure_text
 from src.JBGModelPrices import call_cost, format_cost, get_price_table
 from src.JBGSpeakers import SPEAKER_REGISTER_SECTION_TITLE
+from src.JBGTimestampFormatting import TIMESTAMP_PREFIX
 from src.JBGSpeechToText import ENGINE_FASTER_WHISPER, TRANSCRIPTION_ACCURACY_LABELS, TRANSCRIPTION_ACCURACY_MODELS
 
 logger = JBGLogger(level="INFO").logger
@@ -189,6 +190,20 @@ class DocumentMixin:
                     paragraph.add_run(line.rstrip())
                 if line_index < len(lines) - 1:
                     paragraph.add_run().add_break()
+
+    @staticmethod
+    def _add_timestamped_word_content(document, content):
+        """Use true Word paragraphs and a bold start-time label."""
+        for block in re.split(r"\n\s*\n", content.strip()):
+            if not block.strip():
+                continue
+            paragraph = document.add_paragraph()
+            match = TIMESTAMP_PREFIX.match(block)
+            if match:
+                paragraph.add_run(match.group(1)).bold = True
+                paragraph.add_run(" " + block[match.end():])
+            else:
+                paragraph.add_run(block)
 
     @staticmethod
     def _known_speaker_labels(blocks):
@@ -550,7 +565,7 @@ class DocumentMixin:
                 "plain",
             )
 
-        render_mode = {"marked": "marked", "speakers": "speakers"}.get(chosen, "plain")
+        render_mode = {"marked": "marked", "speakers": "speakers", "timestamps": "timestamps"}.get(chosen, "plain")
         return (TRANSCRIPTION_FORMAT_HEADINGS[chosen], content, render_mode)
 
     def write_to_output_file(self):
@@ -600,6 +615,8 @@ class DocumentMixin:
                     self._add_plain_word_content(document, content, parse_inline=True)
                 elif render_mode == "table":
                     self._add_word_table(document, content)
+                elif render_mode == "timestamps":
+                    self._add_timestamped_word_content(document, content)
                 elif render_mode == "speakers":
                     self._add_plain_word_content(document, content, parse_inline=True, speaker_labels=True)
                 else:

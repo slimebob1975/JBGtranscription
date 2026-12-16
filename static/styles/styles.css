@@ -430,7 +430,9 @@ form button:disabled:hover {
 }
 
 .summary-options-content {
-    margin: 0.5rem 0 0 1.5rem;
+    /* Keep vertical spacing inside the clipping wrapper so closed panels
+       have no margins between the option rows. */
+    margin: 0.5rem 0 0.35rem 1.5rem;
     padding-left: 0.75rem;
     border-left: 3px solid #d9e3ec;
 }
@@ -802,11 +804,6 @@ form button:disabled:hover {
 .settings-panel > label {
     display: inline-block;
     margin-bottom: 0.15rem;
-}
-
-#summaryOptions {
-    margin-top: 0.35rem;
-    margin-bottom: 0.35rem;
 }
 
 #uploadButton,

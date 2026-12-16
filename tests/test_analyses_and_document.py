@@ -65,6 +65,29 @@ class InstructionTest(unittest.TestCase):
 
 
 class PresentationTest(unittest.TestCase):
+    def test_timestamp_presentation_and_raw_fallback(self):
+        with in_temp_dir():
+            t = make_transcriber(
+                "Hej. Slut.", transcription_format="timestamps",
+                transcription_w_timestamps="[00:00:01] Hej.\n\n[00:00:33] Slut.",
+            )
+            t.export_path = Path("out.docx")
+            t.write_to_output_file()
+            document = Document("out.docx")
+            texts = [p.text for p in document.paragraphs]
+            self.assertIn("Transkribering med tidsstämplar", texts)
+            self.assertEqual(
+                [r.text for p in document.paragraphs for r in p.runs
+                 if p.text.startswith("[00:") and r.bold],
+                ["[00:00:01]", "[00:00:33]"],
+            )
+            t.transcription_w_timestamps = ""
+            t.write_to_output_file()
+            texts = [p.text for p in Document("out.docx").paragraphs]
+            self.assertIn("Transkribering", texts)
+            self.assertIn("Hej. Slut.", texts)
+            self.assertIn("[Tidsstämplar var inte tillgängliga. Rå text visas i stället.]", texts)
+
     def test_speaker_presentation_with_bold_labels(self):
         with in_temp_dir():
             t, document, headings = run(FakeOpenAI(answer), "speakers")

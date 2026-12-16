@@ -166,7 +166,7 @@ Then open:
 1. Select an audio file (mp3, m4a, wav, aac, flac or ogg). The page shows the current allowed formats and upload limit, the selected filename and size together on the compact file-picker row next to the encryption option, and an inline message if the file is empty, oversized or has an unsupported extension. An invalid selected file disables upload until it is replaced or cleared. These checks do not replace server-side validation or verify the actual audio contents.
 2. Enter an OpenAI API key if you want to use the optional analysis functions or the marked/speaker presentations. Without a key, these choices and the model menu are disabled. Removing the key clears the AI selections (returning a marked/speaker presentation to raw text) but keeps saved prompt instructions. Raw text and timestamps remain available. A non-empty key enables the controls; its validity is not checked at this point.
 3. Select an OpenAI model.
-4. Select the desired analysis options. Only one selected analysis or speaker-presentation settings panel is expanded at a time. Click the name of a selected analysis to open or close its settings, independently of the checkbox; clicking an unselected name selects it and opens its settings. Collapsing a panel does not change any selection or instruction. Panels slide and fade smoothly when opening or closing (including the speaker settings), unless reduced motion is enabled in the browser or operating system.
+4. Select the desired analysis options. Only one selected analysis or speaker-presentation settings panel is expanded at a time. Click the name of a selected analysis to open or close its settings, independently of the checkbox; clicking an unselected name selects it and opens its settings. Collapsing a panel does not change any selection or instruction. Panels slide and fade smoothly when opening or closing (including the speaker settings), unless reduced motion is enabled in the browser or operating system. Collapsed panels occupy no space between option rows.
 5. Click **Ladda upp**. All analysis settings panels collapse while the job runs; the checked analyses and chosen instructions remain in effect. If any selected operation uses OpenAI, the server first checks the API key and selected model via a model metadata request, before saving the audio to its upload directory or creating a transcription job. A rejected check shows a Swedish reason and unlocks the form so the user can correct the settings and retry without reloading. Raw text and timestamps without AI analysis skip this check.
 6. Follow the processing status in the GUI. Status messages below the action button distinguish completed downloads, warnings (for example a failed download or uncertain job status), errors and informational messages using both wording and colour.
 7. When transcription and all selected analyses are complete, the browser starts downloading the `.docx` file automatically.
@@ -340,7 +340,7 @@ with the radio group **Ange hur du vill ha den transkriberade texten**:
 | Option | Form | Needs an API key |
 | --- | --- | --- |
 | Rå text | The transcription as it is | No |
-| Med tidsstämplar | Segments prefixed with their timestamps | No |
+| Med tidsstämplar | Readable paragraphs with bold start times, e.g. `[00:12:34]` | No |
 | Med markerade misstänkt fel | Suspected mistranscriptions marked between `[FEL?]` and `[/FEL?]` | Yes |
 
 The upload posts this as `transcription_format`, with the values `raw`,
@@ -351,6 +351,17 @@ working.
 If the chosen form turns out to be unavailable - marking failed, or the model
 returned no timestamps - the document falls back to the raw text and says so,
 rather than leaving an error message where the transcription should be.
+
+With **Med tidsstämplar**, consecutive Whisper segments are grouped into
+paragraphs. A new paragraph starts at the next known segment start after at
+least 30 seconds, when the preceding segment ends a sentence. Long sentences
+can therefore extend the interval. Each label is the actual segment start
+truncated to whole seconds (`[hh:mm:ss]`); no end time or estimated timestamp
+is shown. Word wraps lines naturally, even if raw-text line wrapping is enabled.
+Both engines use the same formatting; the AI analyses still receive the same
+raw or marked text as before. Cached tuple-format timestamps are converted
+on read without re-transcribing the audio. The cache format, lifetime and
+encryption behaviour are otherwise unchanged.
 
 ### Running behind gunicorn
 

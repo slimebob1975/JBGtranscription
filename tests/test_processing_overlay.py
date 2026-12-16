@@ -82,6 +82,9 @@ class ProcessingOverlayTests(unittest.TestCase):
                                    r'<div class="summary-options-content">')
         self.assertRegex(css, r'\.summary-options\s*\{[^}]*display: grid;[^}]*grid-template-rows: 1fr;[^}]*transition:')
         self.assertRegex(css, r'\.summary-options\[hidden\]\s*\{[^}]*grid-template-rows: 0fr;[^}]*pointer-events: none;')
+        for panel in ('summaryOptions', 'questionsOptions', 'customOptions', 'speakersOptions'):
+            self.assertNotRegex(css, rf'#{panel}\s*\{{[^}}]*\bmargin')
+        self.assertNotRegex(css, r'\.summary-options(?:\[hidden\])?\s*\{[^}]*\bmargin')
         self.assertRegex(css, r'@media \(prefers-reduced-motion: reduce\)\s*\{\s*'
                               r'\.summary-options,\s*\.summary-options\[hidden\],[^{]*\{\s*transition: none;')
 

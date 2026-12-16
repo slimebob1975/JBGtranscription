@@ -31,29 +31,6 @@ The version number is kept only in `VERSION`, and each release is tagged
   - What a translated transcription means for traceability: the document
     should state that the text is a translation and keep the original
     available, since a translation cannot be checked against the audio.
-- [ ] Readable timestamps in the "Med tidsstämplar" presentation. Today each
-  Whisper segment gets its own line, written as a Python tuple of seconds:
-  `(12.34, 18.9): Hej och välkommen ...`. Segments are only a few seconds
-  long, so a timestamp comes every 2-10 seconds, and an unknown end time
-  shows as `None`. Proposal:
-  - Write the time as `[hh:mm:ss]`, start time only, at the start of a
-    paragraph, e.g. `[00:12:34]`.
-  - Merge consecutive segments into paragraphs, starting a new one when at
-    least a given interval has passed (e.g. 30 or 60 seconds) and the
-    previous segment ends a sentence, so paragraphs do not break mid-sentence.
-  - Drop the fixed 80-character line breaks in this presentation and let
-    Word wrap the paragraphs.
-  - Set the timestamp apart visually, e.g. bold or grey.
-  Points to settle:
-  - The interval: a fixed value, a setting such as
-    `JBG_TIMESTAMP_INTERVAL_SECONDS`, or a choice in the GUI.
-  - The cache stores the timestamped text already formatted. Storing the raw
-    segments (start, end, text) instead and formatting when the document is
-    written would let a cached transcription use the new format; old cache
-    files expire within `JBG_CACHE_RETENTION_HOURS` anyway.
-  - Both engines return segments the same way, but the Transformers engine
-    can leave the end of the last segment unknown, which the new format
-    avoids by showing start times only.
 - [ ] Add a last presentation, e.g. "Ingen transkribering", for users who only
   want the analyses and not the transcribed text in the document. With this
   choice, a summary or the custom analysis must be selected; otherwise the
@@ -76,10 +53,15 @@ The version number is kept only in `VERSION`, and each release is tagged
   mapping of an old `speakers=true` request. Saved speaker instructions in
   users' browsers would simply no longer be used.
 - [ ] Investigate if batching and moving window can improve execution time for the transcription step without big loss of accuracy
-- [ ] Investigare if timestamp format for transcribed text can be changed from seconds to something like [hh:mm:ss] and perhaps colleted in larger chunks via some postprocessing stel
 - [ ] Investigare if marking of suspected errors and timestamps in the transcribed text can be combined
 
 ## Solved
+
+- [X] Present timestamps as bold `[hh:mm:ss]` start times in readable Word
+  paragraphs, grouping consecutive Whisper segments at sentence-ending
+  boundaries after at least 30 seconds. Do not invent missing times or wrap
+  at 80 characters. Convert legacy cached tuple timestamps on read; keep
+  the raw text, both transcription engines, cache key and encryption unchanged.
 
 - [X] Classify OpenAI failures during analysis, skip remaining AI analyses
   after authentication, model-access or quota failures, preserve successful
@@ -133,7 +115,8 @@ The version number is kept only in `VERSION`, and each release is tagged
   panel without toggling its checkbox, and collapse them all once a job starts. Keep the missing custom instruction
   warning visible independently of panel expansion. Animate the panel height,
   opacity and chevron when switching settings; keep closing panels inactive
-  and respect reduced-motion preferences.
+  and respect reduced-motion preferences. Keep collapsed panels free of
+  external margins so the option rows are evenly spaced.
 
 - [X] Show the allowed audio formats and upload limit, selected file name and
   size on the same row. Validate the selected file immediately and again at upload; use inline

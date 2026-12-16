@@ -14,6 +14,7 @@ import torch
 from pathlib import Path
 from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
 from src.JBGLogger import JBGLogger
+from src.JBGTimestampFormatting import format_timestamped_chunks, upgrade_cached_timestamps
 
 logger = JBGLogger(level="INFO").logger
 
@@ -224,7 +225,7 @@ class SpeechToTextMixin:
             device = lines[1].strip() if len(lines) > 1 else ""
         parts = content.split(CACHE_TIMESTAMPED_MARKER)
         self.transcription = parts[0].replace(CACHE_TRANSCRIPTION_MARKER, "").strip()
-        self.transcription_w_timestamps = parts[1].strip() if len(parts) > 1 else ""
+        self.transcription_w_timestamps = upgrade_cached_timestamps(parts[1]) if len(parts) > 1 else ""
         self.transcriber_model_used = model_used
         self.transcription_device = device
         self.transcription_from_cache = True
@@ -606,10 +607,8 @@ class SpeechToTextMixin:
         if self.insert_linebreaks:
             transcription = self.insert_newlines(transcription, 80)
         
-        transcription_w_timestamps = ""
-        for chunk in result["chunks"]:
-            transcription_w_timestamps += str(chunk["timestamp"]) + ": " + str(chunk["text"]) + "\n"
-        if self.insert_linebreaks:
-            transcription_w_timestamps = self.insert_newlines(transcription_w_timestamps, 80)
-            
+        # Word wraps natural paragraphs itself, irrespective of the raw-text
+        # linebreak setting. Both engines use the same chunk structure.
+        transcription_w_timestamps = format_timestamped_chunks(result.get("chunks"))
+
         return transcription, transcription_w_timestamps
