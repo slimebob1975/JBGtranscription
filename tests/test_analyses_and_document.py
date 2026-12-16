@@ -2,6 +2,8 @@ import unittest
 from pathlib import Path
 
 from docx import Document
+import httpx
+import openai
 
 import tests  # noqa: F401
 import src.JBGtranscriber as J
@@ -63,6 +65,64 @@ class InstructionTest(unittest.TestCase):
 
 
 class PresentationTest(unittest.TestCase):
+    def test_omit_each_analysis_preserves_only_requested_content(self):
+        for choices, heading in (
+            ({"generate_summary": True}, "Sammanfattning"),
+            ({"suggest_follow_up_questions": True}, "Uppföljningsfrågor"),
+            ({"custom_analysis_prompt": "Lista beslut."}, "Anpassad analys"),
+        ):
+            with self.subTest(choices=choices), in_temp_dir():
+                fake = FakeOpenAI(answer)
+                t, document, headings = run(fake, "omit", **choices)
+                self.assertEqual(headings, [heading, "Om transkriberingen", "Statistik"])
+                self.assertEqual(len(fake.requests), 1)
+                self.assertIn(ORIGINAL, fake.requests[0]["user"])
+                self.assertEqual(t.transcription, ORIGINAL)
+                texts = [p.text for p in document.paragraphs]
+                self.assertNotIn(ORIGINAL, texts)
+                self.assertTrue(any("utelämnats ur resultatdokumentet" in text for text in texts))
+
+    def test_omit_with_failed_analysis_never_falls_back_to_raw(self):
+        def fail(system, user):
+            raise RuntimeError("API down")
+        with in_temp_dir():
+            t, document, headings = run(FakeOpenAI(fail), "omit", generate_summary=True)
+            self.assertEqual(headings, ["Sammanfattning", "Om transkriberingen"])
+            self.assertTrue(t.analysis_failures)
+            texts = [p.text for p in document.paragraphs]
+            self.assertNotIn(ORIGINAL, texts)
+            self.assertTrue(any("Analysproblem" in text for text in texts))
+            self.assertTrue(any("utelämnats ur resultatdokumentet" in text for text in texts))
+
+    def test_omit_without_analysis_rejected_before_transcription(self):
+        t = make_transcriber()
+        t.transcribe = lambda: self.fail("No analysis: must not transcribe")
+        with self.assertRaisesRegex(ValueError, "Välj minst en textanalys"):
+            t.perform_transcription_steps(transcription_format="omit")
+
+    def test_timestamp_presentation_and_raw_fallback(self):
+        with in_temp_dir():
+            t = make_transcriber(
+                "Hej. Slut.", transcription_format="timestamps",
+                transcription_w_timestamps="[00:00:01] Hej.\n\n[00:00:33] Slut.",
+            )
+            t.export_path = Path("out.docx")
+            t.write_to_output_file()
+            document = Document("out.docx")
+            texts = [p.text for p in document.paragraphs]
+            self.assertIn("Transkribering med tidsstämplar", texts)
+            self.assertEqual(
+                [r.text for p in document.paragraphs for r in p.runs
+                 if p.text.startswith("[00:") and r.bold],
+                ["[00:00:01]", "[00:00:33]"],
+            )
+            t.transcription_w_timestamps = ""
+            t.write_to_output_file()
+            texts = [p.text for p in Document("out.docx").paragraphs]
+            self.assertIn("Transkribering", texts)
+            self.assertIn("Hej. Slut.", texts)
+            self.assertIn("[Tidsstämplar var inte tillgängliga. Rå text visas i stället.]", texts)
+
     def test_speaker_presentation_with_bold_labels(self):
         with in_temp_dir():
             t, document, headings = run(FakeOpenAI(answer), "speakers")
@@ -112,6 +172,116 @@ class PresentationTest(unittest.TestCase):
             texts = [p.text for p in document.paragraphs]
             self.assertTrue(any(x.startswith("Uppskattad kostnad för OpenAI-anropen: 0,08 USD") for x in texts))
             self.assertTrue(any(x.startswith("Programversion: ") for x in texts))
+
+
+class AnalysisFailureTest(unittest.TestCase):
+    @staticmethod
+    def status_error(status, code=None):
+        request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+        return openai.APIStatusError("sensitive-api-detail",
+            response=httpx.Response(status, request=request), body={"code": code})
+
+    @staticmethod
+    def fail_with(error):
+        def answer(system, user):
+            raise error
+        return answer
+
+    def test_permanent_failures_stop_remaining_analyses_and_explain_document(self):
+        for error, code in (
+            (self.status_error(401), "openai_key_rejected"),
+            (self.status_error(403), "openai_model_unavailable"),
+            (self.status_error(404), "openai_model_unavailable"),
+            (self.status_error(429, "insufficient_quota"), "openai_quota"),
+        ):
+            with self.subTest(code=code), in_temp_dir():
+                fake = FakeOpenAI(self.fail_with(error))
+                t, document, headings = run(fake, "marked", generate_summary=True,
+                    suggest_follow_up_questions=True, custom_analysis_prompt="Lista beslut.")
+                self.assertEqual(len(fake.requests), 1)
+                self.assertEqual(fake.client_options[0]["max_retries"], 0)
+                self.assertEqual([f["code"] for f in t.analysis_failures], [code] * 4)
+                self.assertEqual([f["skipped"] for f in t.analysis_failures], [False, True, True, True])
+                self.assertEqual(headings[0], "Transkribering")
+                self.assertIn("Sammanfattning", headings)
+                self.assertIn("Uppföljningsfrågor", headings)
+                self.assertIn("Anpassad analys", headings)
+                text = "\n".join(p.text for p in document.paragraphs)
+                self.assertIn(ORIGINAL, text)
+                self.assertIn("Analysen hoppades över", text)
+                self.assertIn("Analysproblem:", text)
+                self.assertNotIn("sensitive-api-detail", text)
+                self.assertEqual(t.analyses_on_marked_text, [])
+
+    def test_transient_failure_does_not_skip_other_analyses(self):
+        request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+        for error, code in (
+            (self.status_error(429), "openai_rate_limit"),
+            (self.status_error(502), "openai_unavailable"),
+            (self.status_error(400), "openai_request_rejected"),
+            (openai.APITimeoutError(request=request), "openai_connection"),
+            (openai.APIConnectionError(request=request), "openai_connection"),
+            (RuntimeError("sensitive-api-detail"), "analysis_failed"),
+        ):
+            with self.subTest(code=code), in_temp_dir():
+                replies = iter(["Första analysen lyckades.", error, "Sista analysen lyckades."])
+                def reply(system, user):
+                    value = next(replies)
+                    if isinstance(value, Exception):
+                        raise value
+                    return value
+                fake = FakeOpenAI(reply)
+                t, document, _ = run(fake, generate_summary=True,
+                    suggest_follow_up_questions=True, custom_analysis_prompt="Lista beslut.")
+                self.assertEqual(len(fake.requests), 3)
+                self.assertEqual(t.analysis_failures, [
+                    {"task": "Uppföljningsfrågor", "code": code, "skipped": False}
+                ])
+                text = "\n".join(p.text for p in document.paragraphs)
+                self.assertIn("Första analysen lyckades.", text)
+                self.assertIn("Sista analysen lyckades.", text)
+                self.assertIn("Analysproblem:", text)
+                self.assertNotIn("sensitive-api-detail", text)
+
+    def test_later_permanent_failure_preserves_earlier_success_and_skips_rest(self):
+        with in_temp_dir():
+            replies = iter(["Sammanfattningen lyckades.", self.status_error(429, "insufficient_quota")])
+            def reply(system, user):
+                value = next(replies)
+                if isinstance(value, Exception):
+                    raise value
+                return value
+            fake = FakeOpenAI(reply)
+            t, document, _ = run(fake, generate_summary=True,
+                suggest_follow_up_questions=True, custom_analysis_prompt="Lista beslut.")
+            self.assertEqual(len(fake.requests), 2)
+            self.assertEqual([f["skipped"] for f in t.analysis_failures], [False, True])
+            self.assertEqual(t.summary, "Sammanfattningen lyckades.")
+            text = "\n".join(p.text for p in document.paragraphs)
+            self.assertIn("Sammanfattningen lyckades.", text)
+            self.assertIn("Analysen hoppades över", text)
+
+    def test_speaker_failure_retains_audio_text_and_explains_reason(self):
+        with in_temp_dir():
+            t, document, headings = run(FakeOpenAI(self.fail_with(self.status_error(401))),
+                                        "speakers", generate_summary=True)
+            self.assertEqual(headings[0], "Transkribering")
+            self.assertEqual([f["skipped"] for f in t.analysis_failures], [False, True])
+            text = "\n".join(p.text for p in document.paragraphs)
+            self.assertIn(ORIGINAL, text)
+            self.assertIn("OpenAI godkände inte API-nyckeln.", text)
+
+    def test_empty_analysis_is_reported_and_next_analysis_runs(self):
+        with in_temp_dir():
+            replies = iter(["", "Följdfråga."])
+            t, document, _ = run(FakeOpenAI(lambda s, u: next(replies)),
+                generate_summary=True, suggest_follow_up_questions=True)
+            self.assertEqual(t.analysis_failures, [
+                {"task": "Sammanfattning", "code": "analysis_no_result", "skipped": False}
+            ])
+            text = "\n".join(p.text for p in document.paragraphs)
+            self.assertIn("Analysen gav inget användbart resultat.", text)
+            self.assertIn("Följdfråga.", text)
 
 
 class SpeakerLayoutTest(unittest.TestCase):

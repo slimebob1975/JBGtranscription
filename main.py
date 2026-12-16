@@ -1,5 +1,6 @@
 from fastapi import FastAPI, File, UploadFile, BackgroundTasks, Form, Request, Response, HTTPException
 from fastapi.responses import JSONResponse, FileResponse
+from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 import os
@@ -25,6 +26,8 @@ from src.JBGtranscriber import (
     TRANSCRIPTION_CACHE_DIR,
 )
 from src.JBGSecureFileHandler import SecureFileHandler
+from cryptography.exceptions import InvalidTag
+from src.JBGOpenAIPreflight import check_openai_model, FAILURES as OPENAI_PREFLIGHT_FAILURES
 from src.JBGBuildInfo import get_build_info
 from src.JBGModelPrices import get_price_table, price_for, validate_price_table
 from pathlib import Path
@@ -307,7 +310,14 @@ def transcribe_audio(
         "created": time.time(),
     })
 
+    phase = "setup"
+
     def progress_callback(message: str):
+        nonlocal phase
+        if message == "Transkriberar ljudfilen...":
+            phase = "transcription"
+        elif message == "Spara resultatet till fil...":
+            phase = "result"
         job = jobs.get(file_id)
         if job is not None:
             job["status"] = message
@@ -356,20 +366,31 @@ def transcribe_audio(
 
         job = jobs.get(file_id)
         if job is not None:
-            job["done"] = True
             if not job.get("status"):
                 job["status"] = "Transkribering avslutad."
             job["error"] = None
+            job["analysis_failures"] = transcriber.__dict__.get("analysis_failures", [])
+            job["done"] = True
 
-    except Exception as e:
-        logger.error(f"Transcription error: {e}")
+    except Exception as error:
+        # Never pass raw exception text (which might contain a key, path or
+        # content) to the browser. Report the failing stage and safe reason.
+        if isinstance(error, InvalidTag):
+            code, message = "job_decryption", "Ljudfilen kunde inte dekrypteras."
+        elif isinstance(error, MemoryError):
+            code, message = "job_memory", "Servern hade inte tillräckligt med minne."
+        elif phase == "result":
+            code, message = "job_result", "Resultatdokumentet kunde inte skapas eller sparas."
+        elif phase == "setup":
+            code, message = "job_setup", "Ljudfilen eller transkriberingsmotorn kunde inte förberedas."
+        else:
+            code, message = "job_transcription", "Transkriberingen misslyckades. Kontrollera ljudfilen och försök igen."
+        logger.error("Transcription job failed: %s (%s)", code, type(error).__name__)
         clean_up_audio_file(Path(file_path))
         job = jobs.setdefault(file_id, {})
+        job["error"] = code
+        job["status"] = message
         job["done"] = True
-        # Some exceptions carry no message, cryptography's InvalidTag among
-        # them. An empty error would read as success in the status endpoint.
-        job["error"] = str(e) or type(e).__name__
-        job["status"] = "Ett fel uppstod vid transkriberingen."
 
 
 class FrameOptionsMiddleware(BaseHTTPMiddleware):
@@ -486,7 +507,7 @@ async def upload_audio(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     encryption_key: str = Form(""),
-    api_key: str = Form(...),
+    api_key: str = Form(""),
     model: str = Form(""),
     summarize: bool = Form(False),
     summary_style: str = Form(""),
@@ -555,6 +576,11 @@ async def upload_audio(
     if transcription_format not in TRANSCRIPTION_FORMATS:
         raise HTTPException(status_code=400, detail="Invalid transcription format.")
     speakers = transcription_format == "speakers"
+    if transcription_format == "omit" and not (summarize or questions or custom_analysis):
+        raise HTTPException(
+            status_code=400,
+            detail="Välj minst en textanalys om transkriberingen ska utelämnas.",
+        )
 
     # The accuracy choice is a ceiling on the Whisper model. An empty value
     # means the default; an unknown one is rejected rather than guessed at.
@@ -594,6 +620,25 @@ async def upload_audio(
             detail="Custom analysis needs an instruction after the fixed opening.",
         )
 
+    # Reject known oversized uploads before contacting OpenAI. The streaming
+    # size guard below remains for uploads whose size is not known here.
+    max_bytes = read_max_upload_mb() * 1024 * 1024 + 28
+    if file.size is not None and file.size > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File exceeds the maximum upload size of {read_max_upload_mb()} MB.",
+        )
+
+    # Only model-dependent choices require a key. Validate after normalizing
+    # legacy presentation flags, but before allocating a job or writing audio.
+    api_key = api_key.strip()
+    if summarize or questions or custom_analysis or transcription_format in ("marked", "speakers"):
+        failure = await run_in_threadpool(check_openai_model, api_key, model)
+        if failure is not None:
+            status_code, message = OPENAI_PREFLIGHT_FAILURES[failure]
+            logger.warning("OpenAI preflight rejected upload: %s", failure)
+            raise HTTPException(status_code=status_code, detail={"code": failure, "message": message})
+
     # The instruction may contain case-specific context, so only its size is
     # logged, never its content.
     summary_prompt_source = "egen text" if summary_prompt else "standardtext"
@@ -602,7 +647,7 @@ async def upload_audio(
         return f"egen text, {len(text)} tecken" if text else "standardtext"
 
     logger.info(f"""
-          OpenAI API key was provided: {api_key != "sk-..."}\n
+          OpenAI API key was provided: {bool(api_key)}\n
           OpenAI model of choice: {model}\n
           OpenAI API tasks: \n
           \tSummary: {summarize} ({summary_style}, {summary_prompt_source}, {len(summary_prompt)} tecken)\n
@@ -634,7 +679,6 @@ async def upload_audio(
 
     # The browser checks the size before uploading; this is the check for
     # requests that do not come from the page. Encryption adds 28 bytes.
-    max_bytes = read_max_upload_mb() * 1024 * 1024 + 28
     written = 0
     with open(file_path, "wb") as buffer:
         while chunk := file.file.read(1024 * 1024):
@@ -718,6 +762,7 @@ async def get_transcription_status(file_id: str):
         "done": True,
         "status": "Transkribering avslutad. Startar nedladdning...",
         "download_filename": job.get("download_filename"),
+        "analysis_failures": job.get("analysis_failures", []),
     }
 
 

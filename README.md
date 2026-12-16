@@ -15,7 +15,9 @@ The completed transcription and selected analyses are assembled as a **Microsoft
   - Suggest **follow-up questions**, from an editable instruction
   - Show the transcription **with speaker labels** (beta), from an editable instruction
   - Run a **custom analysis** ("Anpassad") from your own instruction, for example of a meeting recording
-- 📝 Generate the complete result as a structured `.docx` document
+- 📝 Generate the result as a structured `.docx` document, with readable timestamps or an analyses-only option
+- 🧰 Validate uploads and OpenAI access, with recoverable analysis errors and clear status messages
+- 💾 Remember ordinary choices and import/export saved named prompt instructions
 - 🧩 Separate Word headings for each available output section
 - 🧱 Convert AI Markdown-style structure to native Word headings, lists and text formatting
 - 🟨 Show suspected transcription errors with Word highlighting instead of `[FEL?]` control tags
@@ -31,7 +33,7 @@ The completed transcription and selected analyses are assembled as a **Microsoft
 
 After transcription and all selected analysis steps have completed, the service creates a structured Word document containing:
 
-1. **The transcription**, in the chosen presentation: raw text, with timestamps, with suspected errors marked, or with speaker labels (beta)
+1. **The transcription** (optional), in the chosen presentation: raw text, with timestamps, with suspected errors marked, or with speaker labels (beta)
 2. **Sammanfattning** (optional)
 3. **Uppföljningsfrågor** (optional)
 4. **Anpassad analys** (optional)
@@ -164,25 +166,65 @@ Then open:
 ### How to use
 
 1. Select an audio file (mp3, m4a, wav, aac, flac or ogg). The page shows the current allowed formats and upload limit, the selected filename and size together on the compact file-picker row next to the encryption option, and an inline message if the file is empty, oversized or has an unsupported extension. An invalid selected file disables upload until it is replaced or cleared. These checks do not replace server-side validation or verify the actual audio contents.
-2. Enter an OpenAI API key if you want to use the optional analysis functions or the marked/speaker presentations. Without a key, these choices and the model menu are disabled. Removing the key clears the AI selections (returning a marked/speaker presentation to raw text) but keeps saved prompt instructions. Raw text and timestamps remain available. A non-empty key enables the controls; its validity is not checked at this point.
+2. Enter an OpenAI API key if you want to use the optional analysis functions or the marked/speaker presentations. Without a key, these choices and the model menu are disabled. Removing the key clears the AI selections (returning a marked/speaker presentation to raw text) but keeps saved prompt instructions. The omission choice is not switched to raw text; it blocks upload until an analysis is selected. Raw text and timestamps remain available. A non-empty key enables the controls; its validity is not checked at this point.
 3. Select an OpenAI model.
-4. Select the desired analysis options. Only one selected analysis or speaker-presentation settings panel is expanded at a time. Click the name of a selected analysis to open or close its settings, independently of the checkbox; clicking an unselected name selects it and opens its settings. Collapsing a panel does not change any selection or instruction.
-5. Click **Ladda upp**. All analysis settings panels collapse while the job runs; the checked analyses and chosen instructions remain in effect.
+4. Select the desired analysis options. Only one selected analysis or speaker-presentation settings panel is expanded at a time. Click the name of a selected analysis to open or close its settings, independently of the checkbox; clicking an unselected name selects it and opens its settings. Collapsing a panel does not change any selection or instruction. Panels slide and fade smoothly when opening or closing (including the speaker settings), unless reduced motion is enabled in the browser or operating system. Collapsed panels occupy no space between option rows.
+5. Click **Ladda upp**. All analysis settings panels collapse while the job runs; the checked analyses and chosen instructions remain in effect. If any selected operation uses OpenAI, the server first checks the API key and selected model via a model metadata request, before saving the audio to its upload directory or creating a transcription job. A rejected check shows a Swedish reason and unlocks the form so the user can correct the settings and retry without reloading. Raw text and timestamps without AI analysis skip this check.
 6. Follow the processing status in the GUI. Status messages below the action button distinguish completed downloads, warnings (for example a failed download or uncertain job status), errors and informational messages using both wording and colour.
-7. When transcription and all selected analyses are complete, the browser starts downloading the `.docx` file automatically.
+7. When the result is ready, the browser starts downloading the `.docx` file automatically. If some analyses failed, the available output is downloaded with a warning.
 8. When the job is complete, the download button replaces **Ladda upp** above the status text. The success message explains that downloading is automatic and manual downloads are available until the page is reloaded. If you cannot find the document, choose **Ladda ner igen**. If the automatic download fails, choose **Försök ladda ner igen**. Neither action uploads the audio or runs the transcription or analyses again. The same result and filename are requested, and with encryption enabled the same in-memory encryption key is sent. Keep the page open: reloading or closing it loses the completed job's information and the key. A repeat download is possible only while the result is still available on the server. Reload the page when you are ready to start another job.
 
 The transcription text itself is never inserted into the GUI.
+
+### OpenAI preflight check
+
+For model-dependent presentations and analyses, the server makes one
+`GET /models/{model}` metadata request using the supplied key during upload.
+It runs outside the event loop, with a 10-second SDK timeout and no retries.
+The request does not generate text or send recordings or prompt text to OpenAI.
+The upload itself still reaches the server before this check; no application
+job or stored upload is created if the check fails. Authentication failures,
+inaccessible model metadata, quota/rate-limit responses, network failures and
+temporary service errors are reported as fixed application messages, never
+raw upstream exception text. A restricted API key may need permission to
+read model metadata. A successful check is not a guarantee of inference
+permissions, remaining quota or successful later analysis calls.
+
+### Failures during transcription or analysis
+
+A successful preflight is not a guarantee of later inference success. If an
+analysis fails, the result still contains the original transcription (or an
+already successful selected presentation) and any analyses that finished,
+unless the user deliberately omitted the transcription. In that case the
+transcription stays omitted, even if every analysis fails.
+A failed marking or speaker presentation falls back to raw transcription.
+The relevant section explains the reason, and **Om transkriberingen** lists
+failed and skipped analyses. The page shows a warning instead of a green
+success message, but automatically downloads the available result; the
+warning remains when downloading again. These status details are kept with
+the in-memory job; after a server restart, the document itself remains the
+source of the analysis outcome.
+
+Authentication, model-access and exhausted-quota errors skip remaining AI
+analyses; temporary connection, rate-limit and service errors do not skip
+independent later analyses. The OpenAI SDK's automatic retries are disabled
+for inference so quota failures are not repeatedly attempted. Existing
+context-length/parameter and incomplete-rewrite handling remains in place.
+A failed transcription or result write is a failed job rather than a partial
+success; the UI reports a safe description of the stage or known cause, not
+raw exception text. Statistics cover calls with reported usage only.
 
 ### Remembered preferences
 
 The browser remembers the last explicitly chosen accuracy, fast/slow engine,
 transcription presentation and OpenAI model using `localStorage`. They are
 restored on page load in the same browser. A model removed from the server
-menu falls back to the server's default; a presentation that requires an
-API key falls back to raw text if the key is absent. Entering a key later
-does not automatically select a model-dependent presentation. Restoring a
-speaker presentation does not expand its settings panel.
+menu falls back to the server's default; the marked or speaker presentation
+falls back to raw text if the key is absent. Entering a key later does not
+automatically select one of those presentations. The omission preference
+is restored even without a key, but upload is blocked until at least one
+analysis is selected. Restoring a speaker presentation does not expand its
+settings panel.
 
 Encryption continues to default to enabled, and the optional summary,
 follow-up questions and custom analysis checkboxes are not restored. The
@@ -234,33 +276,42 @@ says so on the first line.
 
 ### Starting the service locally
 
-`start_local_service_template.ps1` no longer has a CONFIG block to edit. The
-first run asks four questions and saves the answers:
+Copy `start_local_service_template.ps1` to your ignored local
+`start_local_service.ps1` and fill in the CONFIG block with your code
+directory, base Python interpreter, virtual environment directory and port.
+Install Git and Node.js (22.x is recommended) and put both on PATH.
 
-- **Which Python to use.** The script looks for interpreters through the Python
-  launcher (`py -0p`), the registry, the usual installation folders and `PATH`,
-  then lists what it found with version numbers. Microsoft Store stubs and
-  interpreters belonging to a virtual environment are left out, and anything
-  older than 3.10 is marked as not recommended.
-- **The code directory.** Suggested from the script's own location, and checked
-  for `main.py`.
-- **The directory for the virtual environment.** Suggested under
-  `%LOCALAPPDATA%\JBGtranscription\runtime`, and created if missing.
-- **The port**, defaulting to 8080.
+Each start pulls the current branch using fast-forward only, creates the
+configured virtual environment if necessary, installs the dependencies from
+`requirements.txt`, and runs both the JavaScript and Python test suites.
+Every Python command uses the configured environment's own executable; there
+is no need to activate it in the parent shell. Uvicorn is started only if
+all commands and tests succeed. The script restores the original working
+directory even if a command fails. The pinned Uvicorn version in
+`requirements.txt` is used instead of performing a separate upgrade.
 
-Answers are stored in `%LOCALAPPDATA%\JBGtranscription\start_local_service.json`,
-outside the repository, so the file is never committed and each user keeps their
-own. Later runs read it and start without asking.
+If you already have a local `start_local_service.ps1`, merge the updated
+template into it while retaining your own configuration. That file is not
+tracked or overwritten by Git.
 
-| Switch | Effect |
-| --- | --- |
-| `-Reinstall` (also `--reinstall`) | Ask the questions again and overwrite the saved answers |
-| `-ShowConfig` | Print where the settings live and what they say, without starting |
-| `-ConfigFile <path>` | Use a different settings file |
+### Deployment test gate
 
-If the saved settings stop being valid - Python uninstalled, the code moved -
-the script says which value is wrong and runs the configuration again rather
-than failing with a path error.
+Both the Dev and Prod GitHub Actions workflows set up Python 3.13 and
+Node.js 22, install requirements into the build virtual environment and
+run the JavaScript and Python test suites. A failing command or test stops
+the build before the deployment artifact is made. Only Git-tracked files
+from the tested commit plus its generated `build_info.json` are packaged;
+the virtual environment, test output and runtime files are not included.
+The Azure deployment job depends on the successful build, so tests are not
+run during the Azure service startup.
+
+The workflows use Node.js 24-compatible action versions (checkout v5,
+setup-python v6, setup-node v5, upload-artifact v6, download-artifact v7
+and Azure Login v3); keep the self-hosted GitHub Actions runner updated
+(at least v2.327.1 on a supported operating system). This internal action
+runtime is independent of Node.js 22 installed for the JavaScript tests.
+Automatic npm caching is disabled because the project does not use npm
+dependencies.
 
 ### Transcription accuracy
 
@@ -289,23 +340,50 @@ default; an unknown one is rejected.
 
 ### How the transcribed text is presented
 
-The result document contains exactly one form of the transcribed text, chosen
+The result document contains at most one form of the transcribed text, chosen
 with the radio group **Ange hur du vill ha den transkriberade texten**:
 
 | Option | Form | Needs an API key |
 | --- | --- | --- |
 | Rå text | The transcription as it is | No |
-| Med tidsstämplar | Segments prefixed with their timestamps | No |
+| Med tidsstämplar | Readable paragraphs with bold start times, e.g. `[00:12:34]` | No |
 | Med markerade misstänkt fel | Suspected mistranscriptions marked between `[FEL?]` and `[/FEL?]` | Yes |
+| Med talarangivelser (beta) | Dialogue with speaker labels | Yes |
+| Utelämna transkriberingen i resultatdokumentet | Only the selected analyses, provenance and statistics | Yes (for the required analysis) |
 
 The upload posts this as `transcription_format`, with the values `raw`,
-`timestamps` and `marked`. The retired `suspicious` form field is still
+`timestamps`, `marked`, `speakers` and `omit`. The retired `suspicious` form field is still
 accepted: `suspicious=true` is read as `marked`, so an older client keeps
 working.
 
 If the chosen form turns out to be unavailable - marking failed, or the model
 returned no timestamps - the document falls back to the raw text and says so,
 rather than leaving an error message where the transcription should be.
+
+With **Utelämna transkriberingen i resultatdokumentet**, the audio is still
+transcribed and the chosen analyses use that text, but the transcription
+section is omitted from the DOCX. At least one of the summary, follow-up
+questions or custom analysis must be selected. The page shows a note and
+blocks upload otherwise; the server rejects the same invalid combination
+before preflight or job creation. The omission preference can be selected
+even without a key and remains selected when a key is removed, so the page
+cannot silently switch this choice to raw text. A saved omission preference
+is restored without auto-selecting analyses. The provenance section records
+the deliberate omission, including when all selected analyses fail; no raw
+transcript is included as a fallback. This setting does not change caching,
+token costs or statistics, and it does not prevent an analysis itself from
+quoting parts of the input or unencrypted transcription caching.
+
+With **Med tidsstämplar**, consecutive Whisper segments are grouped into
+paragraphs. A new paragraph starts at the next known segment start after at
+least 30 seconds, when the preceding segment ends a sentence. Long sentences
+can therefore extend the interval. Each label is the actual segment start
+truncated to whole seconds (`[hh:mm:ss]`); no end time or estimated timestamp
+is shown. Word wraps lines naturally, even if raw-text line wrapping is enabled.
+Both engines use the same formatting; the AI analyses still receive the same
+raw or marked text as before. Cached tuple-format timestamps are converted
+on read without re-transcribing the audio. The cache format, lifetime and
+encryption behaviour are otherwise unchanged.
 
 ### Running behind gunicorn
 
@@ -424,7 +502,7 @@ document falls back to the raw text with a line saying why.
 
 ### Speaker identification
 
-Speaker identification is one of the four presentations of the transcription,
+Speaker identification is one of the transcription presentation options,
 **Med talarangivelser (beta)**, rather than a separate analysis. The section
 then shows the whole text as a dialogue, with the identified speakers listed
 at the end, and like the marked presentation it cannot be combined with
@@ -708,6 +786,29 @@ The page shows the version under the title, e.g. "Version 1.1.0 · a1b2c3d (prod
 - The version number is kept only in the file `VERSION`; other places, such as `BACKLOG.md`, refer to it. Update it by hand for each release and tag the commit with the same number, e.g. `v1.1.0`.
 - Commit, branch and environment come from `build_info.json`, written by `scripts/write_build_info.py` in the build step of both workflows, since the deployed package does not contain `.git`. Locally, the commit is read from git; without git the line shows only the version and "(lokal)".
 
+#### Release workflow
+
+1. On a clean, synchronized `dev` branch, update `VERSION` and documentation.
+   Run the JavaScript and Python test suites and push the release commit.
+2. Wait for the Dev GitHub Actions build and Azure deployment to succeed.
+   Verify the version/commit displayed by Azure Dev and smoke-test transcription,
+   an AI analysis, automatic/manual download, and the analyses-only option.
+   Record the exact verified Dev commit.
+3. On a clean, synchronized `prod` branch, merge that verified commit.
+   Check that the resulting Git tree is identical to the tested Dev tree
+   and run the test suites again. Do not force-push or silently resolve a
+   divergent production tree.
+4. Create an annotated tag `v<version>` on the production release commit, and
+   push the production branch and tag together. Wait for the Prod build and
+   deployment, then smoke-test Azure Prod and verify its version/commit.
+   A tag or successful push alone does not establish a successful deployment.
+
+Recent release highlights: test gates for local startup and both Azure
+workflows; Node.js 24-compatible actions; OpenAI model preflight and
+recoverable analysis errors; smoothly animated analysis panels with consistent
+spacing; readable Word timestamps; analyses-only documents; and updated
+GPT-5 tokenization support. The version itself remains in `VERSION`.
+
 ### What "encrypted on the server" means
 
 With encryption enabled, audio and DOCX result files are encrypted **at rest on server disk**. The application must still hold plaintext transiently in RAM while it transcribes the audio, performs text analysis, constructs the DOCX and streams the downloaded document. This is the same basic security model as the previous encrypted TXT workflow.
@@ -727,6 +828,10 @@ The tests run with Python's built-in `unittest`, from the repository root:
 ```bash
 python -m unittest discover -s tests -t .
 ```
+
+The runtime pins tiktoken 0.14.0 for GPT-5-series model mappings.
+An unregistered model uses `o200k_base` with an informational log; tokenizer
+loading errors and the approximate fallback still generate warnings.
 
 torch, transformers and tiktoken are replaced by stand-ins and OpenAI by a fake client, so the tests need no GPU, model download, network or API key. The decoding test is skipped where faster-whisper is not installed. Run them before and after every change to `src/`.
 

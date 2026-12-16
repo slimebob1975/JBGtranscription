@@ -58,7 +58,7 @@
                 <label><input type="radio" name="transcriptionFormat" value="raw" checked
                        title="Enbart den transkriberade texten, utan tidsstämplar eller markeringar"> Rå text</label>
                 <label><input type="radio" name="transcriptionFormat" value="timestamps"
-                       title="Hela texten med tidsstämplar i stället för löpande text"> Med tidsstämplar</label>
+                       title="Hela texten i stycken med tidsstämplar (hh:mm:ss), ungefär var 30:e sekund vid en meningsgräns"> Med tidsstämplar</label>
                 <label><input type="radio" name="transcriptionFormat" value="marked" disabled
                        title="Hela texten med misstänkta transkriberingsfel gulmarkerade och förslag på rättelse inom (Kanske: ...). Sammanfattning, följdfrågor och anpassad analys bygger då på den markerade texten, som innehåller både den ursprungliga lydelsen och förslaget. Kräver API-nyckel"> Med markering av misstänkta fel</label>
                 <div class="analysis-option-row">
@@ -66,13 +66,21 @@
                        title="Hela texten som en dialog, med en talarbeteckning före varje replik och de identifierade talarna listade sist. Beteckningarna bygger på ordval och sammanhang och kan bli fel. Du kan ändra instruktionen, till exempel för en mötesinspelning. Kräver API-nyckel" aria-labelledby="toggleSpeakersOptions">
                     <button type="button" class="analysis-options-toggle" id="toggleSpeakersOptions" aria-controls="speakersOptions" aria-expanded="false" disabled>Med talarangivelser (beta)</button>
                 </div>
-            </div>
-            <div id="speakersOptions" class="summary-options" hidden>
-                <div class="summary-prompt-footer">
-                    <button type="button" id="openSpeakersEditor" class="link-button">Redigera promptinstruktioner</button>
-                    <span id="speakersPromptState" class="summary-prompt-state" hidden></span>
+                <div id="speakersOptions" class="summary-options" hidden inert>
+                    <div class="summary-options-clip">
+                        <div class="summary-options-content">
+                            <div class="summary-prompt-footer">
+                                <button type="button" id="openSpeakersEditor" class="link-button">Redigera promptinstruktioner</button>
+                                <span id="speakersPromptState" class="summary-prompt-state" hidden></span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
+                <label><input type="radio" name="transcriptionFormat" value="omit" id="formatOmit"
+                       aria-describedby="omittedTranscriptionWarning"
+                       title="Ljudet transkriberas som vanligt, men själva transkriberingen tas inte med i Word-dokumentet. Välj minst en textanalys nedan."> Utelämna transkriberingen i resultatdokumentet</label>
             </div>
+            <p id="omittedTranscriptionWarning" class="summary-prompt-state" role="status" hidden>Välj minst en textanalys nedan för att utelämna transkriberingen.</p>
         </fieldset>
 
         <!-- Display checkboxes for OpenAI API call options -->
@@ -89,33 +97,45 @@
                 <input type="checkbox" id="optSummary" disabled title="Skapar en sammanfattning av den transkriberade texten. Du väljer typ nedan och kan ändra instruktionen" aria-labelledby="toggleSummaryOptions">
                 <button type="button" class="analysis-options-toggle" id="toggleSummaryOptions" aria-controls="summaryOptions" aria-expanded="false" disabled>Generera sammanfattning</button>
             </div>
-            <div id="summaryOptions" class="summary-options" hidden>
-                <div class="summary-style-choice">
-                    <label for="summaryStyle">Typ av sammanfattning:</label>
-                    <select id="summaryStyle" name="summaryStyle"></select>
-                </div>
-                <div class="summary-prompt-footer">
-                    <button type="button" id="openSummaryEditor" class="link-button">Redigera promptinstruktioner</button>
-                    <span id="summaryPromptState" class="summary-prompt-state" hidden></span>
+            <div id="summaryOptions" class="summary-options" hidden inert>
+                <div class="summary-options-clip">
+                    <div class="summary-options-content">
+                        <div class="summary-style-choice">
+                            <label for="summaryStyle">Typ av sammanfattning:</label>
+                            <select id="summaryStyle" name="summaryStyle"></select>
+                        </div>
+                        <div class="summary-prompt-footer">
+                            <button type="button" id="openSummaryEditor" class="link-button">Redigera promptinstruktioner</button>
+                            <span id="summaryPromptState" class="summary-prompt-state" hidden></span>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="analysis-option-row">
                 <input type="checkbox" id="optQuestions" disabled title="Genererar förslag på uppföljningsfrågor baserat på den transkriberade texten. Du kan ändra instruktionen" aria-labelledby="toggleQuestionsOptions">
                 <button type="button" class="analysis-options-toggle" id="toggleQuestionsOptions" aria-controls="questionsOptions" aria-expanded="false" disabled>Föreslå följdfrågor baserat på innehållet</button>
             </div>
-            <div id="questionsOptions" class="summary-options" hidden>
-                <div class="summary-prompt-footer">
-                    <button type="button" id="openQuestionsEditor" class="link-button">Redigera promptinstruktioner</button>
-                    <span id="questionsPromptState" class="summary-prompt-state" hidden></span>
+            <div id="questionsOptions" class="summary-options" hidden inert>
+                <div class="summary-options-clip">
+                    <div class="summary-options-content">
+                        <div class="summary-prompt-footer">
+                            <button type="button" id="openQuestionsEditor" class="link-button">Redigera promptinstruktioner</button>
+                            <span id="questionsPromptState" class="summary-prompt-state" hidden></span>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="analysis-option-row">
                 <input type="checkbox" id="optCustom" disabled title="En egen analys, till exempel av en mötesinspelning. Markera rutan för att välja analysen och använd redigeringslänken för att ändra instruktionen" aria-labelledby="toggleCustomOptions">
                 <button type="button" class="analysis-options-toggle" id="toggleCustomOptions" aria-controls="customOptions" aria-expanded="false" disabled><span id="customAnalysisLabel">Anpassad: Ingen instruktion vald</span></button>
             </div>
-            <div id="customOptions" class="summary-options" hidden>
-                <div class="summary-prompt-footer">
-                    <button type="button" id="openCustomEditor" class="link-button" disabled>Redigera promptinstruktioner</button>
+            <div id="customOptions" class="summary-options" hidden inert>
+                <div class="summary-options-clip">
+                    <div class="summary-options-content">
+                        <div class="summary-prompt-footer">
+                            <button type="button" id="openCustomEditor" class="link-button" disabled>Redigera promptinstruktioner</button>
+                        </div>
+                    </div>
                 </div>
             </div>
             <p id="customPromptWarning" class="summary-prompt-state" role="status" hidden>Välj eller skriv en instruktion för Anpassad innan du laddar upp.</p>

@@ -18,9 +18,10 @@ class PriceTableTest(unittest.TestCase):
     def table_with(self, **changes):
         data = json.loads(Path("policy/model_prices.json").read_text(encoding="utf-8"))
         data.update(changes)
-        path = Path(tempfile.mkdtemp()) / "prices.json"
-        path.write_text(json.dumps(data), encoding="utf-8")
-        return read_price_table(path)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            return read_price_table(path)
 
     def test_menu_models_all_have_prices(self):
         self.assertFalse(self.table["errors"])

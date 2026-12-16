@@ -1,57 +1,33 @@
-# Backlog - JBGTransciption
+# Backlog - JBGtranscription
 
 The version number is kept only in `VERSION`, and each release is tagged
 `v<version>` on GitHub.
 
 ## Known issues
 
-## Planned improvments
+- Speaker identification is still labelled beta: speaker assignments are
+  inferred from text and can be incorrect.
+- The model price table has no recorded verification date
+  (`_kontrollerad` is null). Check the prices against the provider before
+  setting that date; do not treat the displayed cost estimate as an invoice.
 
-- [ ] **High priority.** Tell the user clearly when the language model fails,
-  and why. Today an invalid API key, a used-up quota, a model the key cannot
-  use and a network failure all give the same result: the job finishes as
-  if successful, the document has the raw text and sections that only say
-  "Sammanfattning var inte tillgänglig", "Förslag till uppföljande frågor
-  misslyckades" or "Den anpassade analysen misslyckades", and the cause
-  appears only in the server log. Further weaknesses:
-  - The key is first used after the transcription, which for a long
-    recording can take an hour.
-  - After an error that will not go away, every remaining analysis is still
-    tried and fails the same way. For a used-up quota or a network failure,
-    the OpenAI library also retries each call, so the user waits longer.
-  - When the whole job fails, the page only says "Ett fel uppstod vid
-    transkriberingen." and the cause goes to the browser console.
-  Proposal:
-  - Check the key at upload, before the transcription starts, by asking
-    OpenAI about the chosen model. The request is free and fast, and
-    reveals both an invalid key and a model the key cannot use. The key
-    must not be logged.
-  - Translate errors into plain Swedish by kind: key not accepted (401),
-    no access to the model (403/404), quota used up (429 with
-    insufficient_quota), too many requests (other 429), no connection or
-    timeout, and temporary problems at OpenAI (5xx).
-  - After a lasting error (key, quota, model access), skip the remaining
-    analyses and say so once, instead of failing at every step.
-  - Show the reason everywhere it matters: in each affected section of the
-    document, as a summary in "Om transkriberingen", and as a visible
-    message on the page, e.g. "Klart, men analyserna kunde inte göras:
-    OpenAI godkände inte API-nyckeln." A failed job should also show its
-    cause on the page, not only in the console.
-  - Add tests for each kind of error; the fake client in tests/support.py
-    can raise the OpenAI library's own exceptions.
-- [ ] Run the test suite every time the service is started locally. Add a
-  step to `start_local_service_template.ps1`, after the requirements are
-  installed and before uvicorn starts, running
-  `python -m unittest discover -s tests -t .` with the virtual environment's
-  Python; users then update their own `start_local_service.ps1` from the
-  template. Points to settle:
-  - Whether failing tests stop the start, or only print a clear warning and
-    start anyway.
-  - The same tests should also run in both GitHub workflows, in the step
-    already marked for tests, before the package is zipped, so that a
-    failing test stops a deployment instead of reaching a server. Running
-    them in `startup.sh` on Azure is not suggested: it would slow every
-    start and the deployment check covers it.
+## Planned improvements (proposed priority)
+
+- [ ] Decide whether to remove speaker identification completely. The "Fråga–svar"
+  summary type now covers most of what it was for, and it remains a beta
+  whose labels can be wrong. Removing it means the "Med talarangivelser"
+  presentation and its editor target, `speaker_diarization` in the policy,
+  `SPEAKER_FORMAT_SUFFIX`, the register handling and its constants,
+  `JBG_DIARIZATION_SEGMENT_TOKENS`, the README section, and the server's
+  mapping of an old `speakers=true` request. Saved speaker instructions in
+  users' browsers would simply no longer be used.
+
+- [ ] Investigate a combined presentation of marked suspected errors and
+  readable timestamps. Preserve the correspondence to the original audio:
+  a rewritten text must not receive timestamps that can no longer be traced
+  to its source segments. Define the fallback if the AI marking fails.
+  Keep the existing separate presentations available.
+
 - [ ] Support recordings in languages other than Swedish, for a limited set
   of languages. Today everything assumes Swedish: the KB-Whisper models from
   KBLab are trained for Swedish, the transcription is run with Swedish as
@@ -72,55 +48,65 @@ The version number is kept only in `VERSION`, and each release is tagged
   - What a translated transcription means for traceability: the document
     should state that the text is a translation and keep the original
     available, since a translation cannot be checked against the audio.
-- [ ] Readable timestamps in the "Med tidsstämplar" presentation. Today each
-  Whisper segment gets its own line, written as a Python tuple of seconds:
-  `(12.34, 18.9): Hej och välkommen ...`. Segments are only a few seconds
-  long, so a timestamp comes every 2-10 seconds, and an unknown end time
-  shows as `None`. Proposal:
-  - Write the time as `[hh:mm:ss]`, start time only, at the start of a
-    paragraph, e.g. `[00:12:34]`.
-  - Merge consecutive segments into paragraphs, starting a new one when at
-    least a given interval has passed (e.g. 30 or 60 seconds) and the
-    previous segment ends a sentence, so paragraphs do not break mid-sentence.
-  - Drop the fixed 80-character line breaks in this presentation and let
-    Word wrap the paragraphs.
-  - Set the timestamp apart visually, e.g. bold or grey.
-  Points to settle:
-  - The interval: a fixed value, a setting such as
-    `JBG_TIMESTAMP_INTERVAL_SECONDS`, or a choice in the GUI.
-  - The cache stores the timestamped text already formatted. Storing the raw
-    segments (start, end, text) instead and formatting when the document is
-    written would let a cached transcription use the new format; old cache
-    files expire within `JBG_CACHE_RETENTION_HOURS` anyway.
-  - Both engines return segments the same way, but the Transformers engine
-    can leave the end of the last segment unknown, which the new format
-    avoids by showing start times only.
-- [ ] Add a last presentation, e.g. "Ingen transkribering", for users who only
-  want the analyses and not the transcribed text in the document. With this
-  choice, a summary or the custom analysis must be selected; otherwise the
-  start button is disabled, with a short visible note saying why, rather
-  than silently not responding. The server must reject the same combination
-  for requests that do not come from the page. Points to settle:
-  - The audio is still transcribed, since the analyses need the text; only
-    the section is left out. The cache, the cost and the statistics work as
-    before.
-  - "Om transkriberingen" should state that the transcription was left out
-    by choice, so a reader of the document knows the analyses cannot be
-    checked against the text in the same file.
-  - Whether follow-up questions alone should also count as enough.
-- [ ] Consider removing speaker identification completely. The "Fråga–svar"
-  summary type now covers most of what it was for, and it remains a beta
-  whose labels can be wrong. Removing it means the "Med talarangivelser"
-  presentation and its editor target, `speaker_diarization` in the policy,
-  `SPEAKER_FORMAT_SUFFIX`, the register handling and its constants,
-  `JBG_DIARIZATION_SEGMENT_TOKENS`, the README section, and the server's
-  mapping of an old `speakers=true` request. Saved speaker instructions in
-  users' browsers would simply no longer be used.
-- [ ] Investigate if batching and moving window can improve execution time for the transcription step without big loss of accuracy
-- [ ] Investigare if timestamp format for transcribed text can be changed from seconds to something like [hh:mm:ss] and perhaps colleted in larger chunks via some postprocessing stel
-- [ ] Investigare if marking of suspected errors and timestamps in the transcribed text can be combined
+
+- [ ] Investigate whether batching and a moving window can improve
+  transcription execution time without significant loss of accuracy. Compare
+  representative recordings with the current fast and slow engines.
+
+- [ ] Revisit automatic configuration of the local start script if needed.
+  The checked-in CONFIG-based template is the supported shared starting
+  point and runs the test gate. The user-specific script may differ and
+  remains local; automatic configuration is not required for release.
 
 ## Solved
+
+- [X] Allow the user to omit the transcription from the result document.
+  Require at least one of summary, follow-up questions or custom analysis;
+  show a visible note and block invalid uploads in both browser and server.
+  Preserve the user's omission choice when the API key is removed and
+  when analyses fail; record the omission in the provenance section.
+  Transcription, caching, encryption and statistics otherwise work as before.
+
+- [X] Update tiktoken to 0.14.0 for GPT-5 model mappings; an unknown model
+  uses the default encoding with an informational log, while actual loading
+  errors still warn and the approximate fallback is retained. Clarify the
+  success status so it refers to downloading the result again.
+
+- [X] Present timestamps as bold `[hh:mm:ss]` start times in readable Word
+  paragraphs, grouping consecutive Whisper segments at sentence-ending
+  boundaries after at least 30 seconds. Do not invent missing times or wrap
+  at 80 characters. Convert legacy cached tuple timestamps on read; keep
+  the raw text, both transcription engines, cache key and encryption unchanged.
+
+- [X] Classify OpenAI failures during analysis, skip remaining AI analyses
+  after authentication, model-access or quota failures, preserve successful
+  analyses and raw transcription, and report the safe reasons in the page
+  and Word document (including Om transkriberingen). Disable SDK automatic
+  retries so quota errors are not repeated. Keep temporary failures local
+  to the affected analysis; report fatal job failures with safe stage
+  information and never expose raw exception text to the page.
+
+- [X] Check OpenAI key and selected model metadata at upload before saving
+  audio or creating a job, only when an AI analysis or presentation is
+  selected. Use one bounded SDK call, return safe Swedish error messages
+  and unlock the browser form for correction and retry. A successful
+  metadata check does not guarantee later inference or quota; the subsequent
+  analysis-failure handling above addresses errors during processing.
+
+- [X] Upgrade GitHub Actions in both deployment workflows to Node.js
+  24-compatible releases and document the self-hosted runner requirement.
+  Keep Python 3.13 and Node.js 22 for the test suites, and keep the Azure
+  authentication inputs and deployment targets unchanged.
+
+- [X] Run JavaScript and Python tests in both GitHub build workflows before
+  packaging or deploying to Azure. Use Python 3.13 from the build venv and
+  Node.js 22. Package only tracked files plus build metadata, excluding
+  runtime files and tests' generated outputs. No tests in `startup.sh`.
+
+- [X] Run JavaScript and Python tests before starting the local service,
+  using the configured virtual environment. Stop on dependency, pull or
+  test failures and restore the working directory. Isolate server tests
+  from local recordings, results and job state.
 
 - [X] Compact the file-picker row so the encryption checkbox sits closer
   to the file picker, and clarify the successful download status message.
@@ -136,13 +122,17 @@ The version number is kept only in `VERSION`, and each release is tagged
   presentation in browser localStorage, alongside the existing accuracy
   preference. Restore only models supplied by the current server menu and
   formats available with the current API key, without opening settings
-  panels. Do not persist the encryption or optional analysis selections.
+  panels. Preserve a deliberate omission choice and require an analysis
+  before upload, even after key removal. Do not persist the encryption or optional analysis selections.
 
 - [X] Keep at most one analysis or speaker-presentation settings panel
   expanded at a time, independently of the selected analysis checkboxes
   and prompts. Click a selected analysis name to reopen or collapse its
   panel without toggling its checkbox, and collapse them all once a job starts. Keep the missing custom instruction
-  warning visible independently of panel expansion.
+  warning visible independently of panel expansion. Animate the panel height,
+  opacity and chevron when switching settings; keep closing panels inactive
+  and respect reduced-motion preferences. Keep collapsed panels free of
+  external margins so the option rows are evenly spaced.
 
 - [X] Show the allowed audio formats and upload limit, selected file name and
   size on the same row. Validate the selected file immediately and again at upload; use inline
@@ -161,7 +151,8 @@ The version number is kept only in `VERSION`, and each release is tagged
 - [X] Apply the same API key presence check on page load and when the key
   changes. Disable the model menu, all optional analyses and model-dependent
   presentations without a key, clear selected AI options and return to raw
-  text if needed, hide their editors, but keep saved instructions. Explain
+  text for the marked or speaker presentation if needed, hide their editors,
+  but keep saved instructions and the deliberate omission choice. Explain
   why the choices are unavailable; this does not validate the key with OpenAI.
 - [X] Place the manual download button in the upload button's position above
   the status text once the job is complete; reloading the page restores the
@@ -218,8 +209,9 @@ The version number is kept only in `VERSION`, and each release is tagged
   are not interviews, such as meetings. One editor dialog now serves the
   summary, both analyses and the custom analysis. The custom analysis starts
   with a fixed opening from `custom_analysis_preamble` that cannot be edited;
-  checking the box opens the editor, Klar leaves it checked only if something
-  was written, and the text is kept in the browser between visits. The speaker
+  the initial editor interaction has since been superseded by the unified
+  collapsible settings panels above, and the text is kept in the browser
+  between visits. The speaker
   answer format moved from the editable instruction into the code, so an
   edited instruction cannot break the layout. Suspected errors stay
   non-editable: their instruction defines the marker format the document
@@ -268,7 +260,8 @@ The version number is kept only in `VERSION`, and each release is tagged
   startup, since the folders can be shared by several instances. Old entries
   in the in-memory `jobs` dict are pruned by the same sweep, and an error
   without a message is stored as its type name instead of reading as success
-- [X] Take speaker identification out of beta. Two runs of a seven-segment
+- [X] Improve the consistency of speaker identification (still labelled beta).
+  Two runs of a seven-segment
   recording, with six register hand-offs each, produced the same five
   speakers and no verbatim repetition at any seam; the single-call runs it
   replaced had given 7, 6 and 6. `_deduplicate_blocks` is removed with it,
@@ -278,9 +271,6 @@ The version number is kept only in `VERSION`, and each release is tagged
   word interview it answered with 23% of it. Rewriting work now also has a
   practical segment cap, and a short answer makes the step retry with
   smaller segments instead of being discarded
-- [X] Make `start_local_service` configure itself on first run: it finds the
-  installed Python versions, suggests the code and work directories, saves
-  the answers, and re-asks with `-Reinstall`
 - [X] Remove the participant labels from the Fråga–svar summary, so that saying
   who spoke belongs to speaker identification and saying what was said
   belongs to the summary

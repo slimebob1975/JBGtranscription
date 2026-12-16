@@ -31,13 +31,18 @@ class FakeOpenAI:
 
     def __init__(self, answer=lambda system, user: "Resultat."):
         self.requests = []
+        self.client_options = []
         self.answer = answer
         fake = self
 
         class Client:
             def __init__(self, **kwargs):
+                fake.client_options.append(kwargs)
                 self.chat = self
                 self.completions = self
+
+            def close(self):
+                pass
 
             def create(self, **kwargs):
                 system = kwargs["messages"][0]["content"]

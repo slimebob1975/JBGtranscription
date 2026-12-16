@@ -15,8 +15,10 @@ from docx.oxml.ns import qn
 from docx.shared import Pt
 from src.JBGBuildInfo import get_build_info
 from src.JBGLogger import JBGLogger
+from src.JBGOpenAIErrors import analysis_failure_text
 from src.JBGModelPrices import call_cost, format_cost, get_price_table
 from src.JBGSpeakers import SPEAKER_REGISTER_SECTION_TITLE
+from src.JBGTimestampFormatting import TIMESTAMP_PREFIX
 from src.JBGSpeechToText import ENGINE_FASTER_WHISPER, TRANSCRIPTION_ACCURACY_LABELS, TRANSCRIPTION_ACCURACY_MODELS
 
 logger = JBGLogger(level="INFO").logger
@@ -31,8 +33,8 @@ logger = JBGLogger(level="INFO").logger
 
 STATISTICS_TABLE_HEADER = ["Moment", "Modell", "Anrop", "Tokens in", "Tokens ut", "Tid"]
 # How the transcribed text is presented in the result document. Exactly one
-# form is included; the three are mutually exclusive.
-TRANSCRIPTION_FORMATS = ("raw", "timestamps", "marked", "speakers")
+# form is included (or deliberately omitted); the options are mutually exclusive.
+TRANSCRIPTION_FORMATS = ("raw", "timestamps", "marked", "speakers", "omit")
 DEFAULT_TRANSCRIPTION_FORMAT = "raw"
 TRANSCRIPTION_FORMAT_HEADINGS = {
     "raw": "Transkribering",
@@ -188,6 +190,20 @@ class DocumentMixin:
                     paragraph.add_run(line.rstrip())
                 if line_index < len(lines) - 1:
                     paragraph.add_run().add_break()
+
+    @staticmethod
+    def _add_timestamped_word_content(document, content):
+        """Use true Word paragraphs and a bold start-time label."""
+        for block in re.split(r"\n\s*\n", content.strip()):
+            if not block.strip():
+                continue
+            paragraph = document.add_paragraph()
+            match = TIMESTAMP_PREFIX.match(block)
+            if match:
+                paragraph.add_run(match.group(1)).bold = True
+                paragraph.add_run(" " + block[match.end():])
+            else:
+                paragraph.add_run(block)
 
     @staticmethod
     def _known_speaker_labels(blocks):
@@ -470,7 +486,9 @@ class DocumentMixin:
         label = TRANSCRIPTION_ACCURACY_LABELS.get(level, level)
         used = self.transcriber_model_used
 
-        if not used:
+        failures = self.__dict__.get("analysis_failures", [])
+        omitted = self.transcription_format == "omit"
+        if not used and not failures and not omitted:
             return ""
 
         line = f"Vald noggrannhet: {label}. Modell som användes: {used}."
@@ -485,13 +503,25 @@ class DocumentMixin:
             )
         if self.transcription_from_cache:
             line += " Transkriberingen återanvändes från en tidigare körning av samma ljudfil."
-        parts = [line]
+        parts = [line] if used else []
+        if omitted:
+            parts.append(
+                "Transkriberingen har utelämnats ur resultatdokumentet på användarens begäran. "
+                "Analyserna bygger på den transkriberade texten, men kan inte kontrolleras "
+                "mot den i detta dokument."
+            )
+        if failures:
+            parts.append("Analysproblem:\n" + "\n".join(
+                f"{failure['task']}: {analysis_failure_text(failure)}" for failure in failures
+            ))
         marked_note = self._marked_text_note()
         if marked_note:
             parts.append(marked_note)
         cost_note = self._cost_note()
         if cost_note:
             parts.append(cost_note)
+        if failures:
+            parts.append("Statistiken omfattar endast anrop med rapporterad tokenanvändning.")
         parts.append(f"Programversion: {self._program_version()}.")
         return "\n\n".join(parts)
 
@@ -505,7 +535,7 @@ class DocumentMixin:
     def _transcription_section(self):
         """Return the single transcription section for the result document.
 
-        The four presentations are mutually exclusive. If the chosen one is
+        The presentations are mutually exclusive. If the chosen one is
         unavailable - marking or speaker identification failed, or the model
         returned no timestamps - the raw text is used instead and the document
         says so, rather than leaving the reader with an error message where the
@@ -513,6 +543,11 @@ class DocumentMixin:
         """
         chosen = self.transcription_format if self.transcription_format in TRANSCRIPTION_FORMATS \
             else DEFAULT_TRANSCRIPTION_FORMAT
+
+        # Omission is intentional, including when every selected analysis
+        # fails. Never fall back to including text the user chose to leave out.
+        if chosen == "omit":
+            return ("", "", "plain")
 
         content = {
             "raw": self.transcription,
@@ -530,6 +565,11 @@ class DocumentMixin:
                 "marked": "[Markering av misstänkta fel kunde inte genomföras. Rå text visas i stället.]",
                 "speakers": "[Talaridentifieringen kunde inte genomföras. Rå text visas i stället.]",
             }.get(chosen, "")
+            failure = self.analysis_failure_for({
+                "marked": "Markering av misstänkta fel", "speakers": "Talaranalys"
+            }.get(chosen))
+            if failure:
+                note += "\n\n" + analysis_failure_text(failure)
             body = (self.transcription or "").strip()
             return (
                 TRANSCRIPTION_FORMAT_HEADINGS["raw"],
@@ -537,7 +577,7 @@ class DocumentMixin:
                 "plain",
             )
 
-        render_mode = {"marked": "marked", "speakers": "speakers"}.get(chosen, "plain")
+        render_mode = {"marked": "marked", "speakers": "speakers", "timestamps": "timestamps"}.get(chosen, "plain")
         return (TRANSCRIPTION_FORMAT_HEADINGS[chosen], content, render_mode)
 
     def write_to_output_file(self):
@@ -587,6 +627,8 @@ class DocumentMixin:
                     self._add_plain_word_content(document, content, parse_inline=True)
                 elif render_mode == "table":
                     self._add_word_table(document, content)
+                elif render_mode == "timestamps":
+                    self._add_timestamped_word_content(document, content)
                 elif render_mode == "speakers":
                     self._add_plain_word_content(document, content, parse_inline=True, speaker_labels=True)
                 else:

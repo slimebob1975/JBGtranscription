@@ -31,8 +31,8 @@ function setup(responses, { encrypted = false, missingFile = false, cryptoFailur
     let now = 1000, nextTimer = 0, downloads = 0;
     const crypto = cryptoFailure ? { subtle: { generateKey: async () => { throw Error('crypto'); } } } : require('node:crypto').webcrypto;
     const context = vm.createContext({
-        document: { getElementById: node, querySelectorAll: s => s.includes('fieldset') ? [panel] : [node('radio'), node('formatSpeakers')],
-            querySelector: () => ({ value: node('formatSpeakers').checked ? 'speakers' : 'raw' }), body: { appendChild() {} },
+        document: { getElementById: node, querySelectorAll: s => s.includes('fieldset') ? [panel] : [node('radio'), node('formatSpeakers'), node('formatOmit')],
+            querySelector: () => ({ value: node('formatOmit').checked ? 'omit' : node('formatSpeakers').checked ? 'speakers' : 'raw' }), body: { appendChild() {} },
             createElement: () => ({ style: {}, click() { downloads++; filenames.push(this.download); }, remove() {} }) },
         performance: { now: () => now }, setInterval: fn => { timers.set(++nextTimer, fn); return nextTimer; },
         clearInterval: id => timers.delete(id), setTimeout: fn => { queueMicrotask(fn); },
@@ -103,7 +103,7 @@ test('overlay, elapsed time, live status, duplicate submission, encrypted downlo
     assert.equal(s.node('retryDownload').textContent, 'Ladda ner igen');
     assert.equal(s.node('status').attrs['data-kind'], 'success');
     assert.equal(s.node('status').textContent,
-        'Transkribering och analys avslutad. Nedladdning sker automatiskt. Du kan ladda ner det igen manuellt så länge du inte laddar om sidan.');
+        'Transkribering och analys avslutad. Nedladdning sker automatiskt. Du kan ladda ner resultatet igen manuellt så länge du inte laddar om sidan.');
 });
 test('validation does not start overlay', async () => {
     const s = setup([], { missingFile: true }); await s.upload();
@@ -138,6 +138,117 @@ for (const [name, responses, opts, expected] of [
         assert.equal(s.calls.length, count);
     }
 });
+test('preflight rejection restores controls, keeps choices and allows a second encrypted upload', async () => {
+    const s = setup([
+        { status: 400, data: { detail: { code: 'openai_key_rejected', message: 'do not display this' } } },
+        uploaded(), done(), { status: 200 },
+    ], { encrypted: true });
+    s.node('apiKey').value = 'bad-key';
+    s.node('optSummary').checked = true;
+    s.node('modelSelect').value = 'test-model';
+    s.node('enableEncryption').disabled = true; // Required by server policy.
+    await s.upload(); clean(s);
+    assert.deepEqual(s.calls.map(c => c.url), ['/upload/']);
+    assert.match(s.calls[0].detail, /kontrollerar API-nyckeln/);
+    assert.match(s.node('status').textContent, /godkände inte API-nyckeln.*Ingen transkribering startades/);
+    assert.doesNotMatch(s.node('status').textContent, /do not display|bad-key/);
+    for (const id of ['audioFile', 'apiKey', 'modelSelect', 'optSummary', 'button']) {
+        assert.equal(s.node(id).disabled, false, id);
+    }
+    assert.equal(s.node('enableEncryption').disabled, true);
+    assert.equal(s.node('optSummary').checked, true);
+    assert.equal(s.node('modelSelect').value, 'test-model');
+    assert.equal(s.node('retryDownload').hidden, true);
+    assert.equal(vm.runInContext('globalEncryptionKeyBase64', s.context), '');
+    s.node('apiKey').value = 'corrected-key';
+    await s.upload(); clean(s);
+    assert.equal(s.downloads(), 1);
+    assert.equal(s.calls[1].opts.body.get('api_key'), 'corrected-key');
+    assert.equal(s.node('button').hidden, true);
+    assert.notEqual(s.calls[0].opts.body.get('encryption_key'),
+        s.calls[1].opts.body.get('encryption_key'));
+});
+
+test('each recognized preflight code explains failure and unlocks the form', async () => {
+    for (const [status, code, message] of [
+        [400, 'openai_key_missing', /Ange en OpenAI/],
+        [400, 'openai_model_unavailable', /åtkomst till vald modell/],
+        [429, 'openai_quota', /kvot är förbrukad/],
+        [429, 'openai_rate_limit', /begränsar antalet anrop/],
+        [503, 'openai_connection', /Kunde inte nå OpenAI/],
+        [503, 'openai_unavailable', /tillfälligt otillgängligt/],
+        [503, 'openai_check_failed', /Kunde inte kontrollera/],
+    ]) {
+        const s = setup([{ status, data: { detail: { code, message: 'untrusted' } } }]);
+        await s.upload(); clean(s);
+        assert.match(s.node('status').textContent, message);
+        assert.doesNotMatch(s.node('status').textContent, /untrusted/);
+        assert.equal(s.node('audioFile').disabled, false);
+        assert.equal(s.node('button').disabled, false);
+    }
+});
+
+test('unknown or malformed error response does not imply a safe retry', async () => {
+    for (const response of [
+        { status: 503, data: { detail: { code: '__proto__', message: 'untrusted' } } },
+        { status: 400, badJson: true },
+        { status: 502, data: { detail: { code: 'openai_key_rejected' } } },
+    ]) {
+        const s = setup([response]);
+        await s.upload(); clean(s);
+        assert.match(s.node('status').textContent, /Uppladdningen misslyckades/);
+        assert.equal(s.node('audioFile').disabled, true);
+        assert.equal(s.node('button').disabled, true);
+    }
+});
+
+test('analysis failures keep a warning after automatic and repeated downloads', async () => {
+    const status = done();
+    status.data.analysis_failures = [
+        { task: 'Sammanfattning', code: 'openai_quota', skipped: false },
+        { task: 'Anpassad analys', code: 'openai_quota', skipped: true },
+    ];
+    const s = setup([uploaded(), status, { status: 200 }, { status: 502 }, { status: 200 }]);
+    await s.upload(); clean(s);
+    assert.equal(s.downloads(), 1);
+    assert.equal(s.node('status').attrs['data-kind'], 'warning');
+    assert.match(s.node('status').textContent, /Misslyckades: Sammanfattning/);
+    assert.match(s.node('status').textContent, /Hoppades över: Anpassad analys/);
+    assert.match(s.node('status').textContent, /kvot är förbrukad/);
+    assert.equal(s.node('retryDownload').hidden, false);
+    await s.retry();
+    assert.match(s.node('status').textContent, /kvot är förbrukad/);
+    assert.match(s.node('status').textContent, /502/);
+    await s.retry();
+    assert.equal(s.downloads(), 2);
+    assert.equal(s.node('status').attrs['data-kind'], 'warning');
+    assert.match(s.node('status').textContent, /kvot är förbrukad/);
+});
+
+test('failed job displays safe stage message but does not download', async () => {
+    const s = setup([uploaded(), { status: 500,
+        data: { done: true, error: 'job_result', status: 'sensitive-path' } }]);
+    await s.upload(); clean(s);
+    assert.equal(s.node('status').attrs['data-kind'], 'error');
+    assert.match(s.node('status').textContent, /Resultatdokumentet kunde inte skapas/);
+    assert.doesNotMatch(s.node('status').textContent, /sensitive-path/);
+    assert.equal(s.downloads(), 0);
+    assert.equal(s.node('retryDownload').hidden, true);
+});
+
+test('unknown analysis or fatal error details are not printed', async () => {
+    const partial = done();
+    partial.data.analysis_failures = [{task: 'Sammanfattning', code: '__proto__', message: 'secret'}];
+    const s = setup([uploaded(), partial, { status: 200 }]);
+    await s.upload(); clean(s);
+    assert.match(s.node('status').textContent, /tekniskt fel/);
+    assert.doesNotMatch(s.node('status').textContent, /secret|__proto__/);
+    const failed = setup([uploaded(), { status: 500, data: { done: true, error: 'secret', status: 'secret' } }]);
+    await failed.upload(); clean(failed);
+    assert.match(failed.node('status').textContent, /Serverfel/);
+    assert.doesNotMatch(failed.node('status').textContent, /secret/);
+});
+
 test('successful poll resets failure counter', async () => {
     const s = setup([uploaded(), Error('network'), Error('network'), pending(), Error('network'), done(), { status: 200 }]);
     await s.upload(); clean(s); assert.equal(s.downloads(), 1);
@@ -198,7 +309,7 @@ test('failed manual attempts leave retry available, including missing result and
     assert.equal(s.downloads(), 2);
     assert.equal(s.node('retryDownload').textContent, 'Ladda ner igen');
     assert.equal(s.node('status').textContent,
-        'Transkribering och analys avslutad. Nedladdning sker automatiskt. Du kan ladda ner det igen manuellt så länge du inte laddar om sidan.');
+        'Transkribering och analys avslutad. Nedladdning sker automatiskt. Du kan ladda ner resultatet igen manuellt så länge du inte laddar om sidan.');
 });
 
 // The API-key controls are independent of network requests and the prompt
@@ -223,7 +334,7 @@ function setupKeyOptions(key = '', customPromptText = '', storedPreferences = nu
         });
         return nodes.get(id);
     }
-    const radios = ['raw', 'timestamps', 'marked', 'speakers'].map(value => {
+    const radios = ['raw', 'timestamps', 'marked', 'speakers', 'omit'].map(value => {
         const radio = node(value);
         radio.value = value;
         radio.id = value === 'speakers' ? 'formatSpeakers' : value;
@@ -327,6 +438,71 @@ test('saved API key and adding/removing a key update selections and editor visib
     assert.equal(node('apiKeyHint').hidden, true);
 });
 
+test('omitting transcription requires at least one analysis, including questions alone', () => {
+    const node = setupKeyOptions('sk-test', 'Lista beslut');
+    node('omit').checked = true;
+    node('omit').fire('change');
+    assert.equal(node('omittedTranscriptionWarning').hidden, false);
+    assert.equal(node('button').disabled, true);
+    for (const id of ['optSummary', 'optQuestions', 'optCustom']) {
+        node(id).checked = true;
+        node(id).fire('change');
+        assert.equal(node('button').disabled, false, id);
+        assert.equal(node('omittedTranscriptionWarning').hidden, true, id);
+        node(id).checked = false;
+        node(id).fire('change');
+        assert.equal(node('button').disabled, true, id);
+    }
+    node('raw').checked = true;
+    node('raw').fire('change');
+    assert.equal(node('button').disabled, false);
+    assert.equal(node('omittedTranscriptionWarning').hidden, true);
+});
+
+test('omission stays selected on key removal and is restored safely without analyses', () => {
+    const node = setupKeyOptions('sk-test', '', { jbg_transcription_format: 'omit' });
+    assert.equal(node('omit').checked, true);
+    assert.equal(node('button').disabled, true);
+    node('optQuestions').checked = true;
+    node('optQuestions').fire('change');
+    assert.equal(node('button').disabled, false);
+    node('apiKey').value = '';
+    node('apiKey').fire('input');
+    assert.equal(node('omit').checked, true);
+    assert.equal(node('optQuestions').checked, false);
+    assert.equal(node('button').disabled, true);
+    assert.equal(node('omittedTranscriptionWarning').hidden, false);
+    const noKey = setupKeyOptions('', '', { jbg_transcription_format: 'omit' });
+    assert.equal(noKey('omit').checked, true);
+    assert.equal(noKey('button').disabled, true);
+});
+
+test('omit upload rechecks analysis selection and posts the correct format', async () => {
+    const s = setup([uploaded(), done(), { status: 200 }]);
+    s.node('formatOmit').checked = true;
+    await s.upload();
+    assert.equal(s.calls.length, 0);
+    assert.equal(s.node('button').disabled, true);
+    assert.equal(s.node('omittedTranscriptionWarning').hidden, false);
+    s.node('optQuestions').checked = true;
+    s.refreshFile();
+    assert.equal(s.node('button').disabled, false);
+    await s.upload();
+    assert.equal(s.calls[0].opts.body.get('transcription_format'), 'omit');
+    assert.equal(s.calls[0].opts.body.get('questions'), 'true');
+    assert.equal(s.calls[0].opts.body.get('summarize'), 'false');
+});
+
+test('omission does not bypass the missing custom instruction guard', () => {
+    const node = setupKeyOptions('sk-test');
+    node('omit').checked = true;
+    node('omit').fire('change');
+    node('optCustom').checked = true;
+    node('optCustom').fire('change');
+    assert.equal(node('customPromptWarning').hidden, false);
+    assert.equal(node('button').disabled, true);
+});
+
 test('removing the key preserves timestamps but switches marked text to raw', () => {
     const node = setupKeyOptions('sk-test');
     node('timestamps').checked = true;
@@ -365,7 +541,7 @@ function setupCustomEditor(savedText = '', savedList = [], savedName = '', { rep
     }
     const context = vm.createContext({
         document: {
-            getElementById: node, querySelectorAll: () => [],
+            getElementById: node, querySelectorAll: () => [], querySelector: () => null,
             body: { appendChild() {} },
             createElement: () => ({
                 style: {}, remove() {},
@@ -645,26 +821,36 @@ test('upload rechecks a file even without a selection change event', async () =>
 
 test('selected analysis settings can reopen and collapse independently of selections', () => {
     const node = setupKeyOptions('sk-test', 'Lista beslut');
+    for (const id of ['summaryOptions', 'questionsOptions', 'customOptions', 'speakersOptions']) {
+        assert.equal(node(id).inert, true, id);
+    }
     for (const id of ['optSummary', 'optQuestions', 'optCustom']) {
         node(id).checked = true;
         node(id).fire('change');
     }
     assert.equal(node('customOptions').hidden, false);
+    assert.equal(node('customOptions').inert, false);
     assert.equal(node('summaryOptions').hidden, true);
+    assert.equal(node('summaryOptions').inert, true);
     assert.equal(node('questionsOptions').hidden, true);
+    assert.equal(node('questionsOptions').inert, true);
     node('toggleSummaryOptions').fire('click');
     assert.equal(node('summaryOptions').hidden, false);
+    assert.equal(node('summaryOptions').inert, false);
     assert.equal(node('toggleSummaryOptions').attrs['aria-expanded'], 'true');
     assert.equal(node('customOptions').hidden, true);
+    assert.equal(node('customOptions').inert, true);
     assert.equal(node('toggleCustomOptions').attrs['aria-expanded'], 'false');
     node('toggleSummaryOptions').fire('click');
     assert.equal(node('summaryOptions').hidden, true);
+    assert.equal(node('summaryOptions').inert, true);
     assert.equal(node('toggleSummaryOptions').attrs['aria-expanded'], 'false');
     for (const id of ['optSummary', 'optQuestions', 'optCustom']) assert.equal(node(id).checked, true);
     node('toggleQuestionsOptions').fire('click');
     node('optQuestions').checked = false;
     node('optQuestions').fire('change');
     assert.equal(node('questionsOptions').hidden, true);
+    assert.equal(node('questionsOptions').inert, true);
     assert.equal(node('toggleQuestionsOptions').hidden, false);
     assert.equal(node('toggleQuestionsOptions').disabled, false);
     assert.equal(node('optSummary').checked, true);
@@ -693,6 +879,7 @@ test('starting upload collapses all settings but keeps selected analyses in POST
     await s.upload();
     for (const id of ['summaryOptions', 'questionsOptions', 'customOptions', 'speakersOptions']) {
         assert.equal(s.node(id).hidden, true, id);
+        assert.equal(s.node(id).inert, true, id);
     }
     for (const id of ['toggleSummaryOptions', 'toggleQuestionsOptions', 'toggleCustomOptions', 'toggleSpeakersOptions']) {
         assert.equal(s.node(id).hidden, false, id);

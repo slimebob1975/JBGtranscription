@@ -907,7 +907,11 @@ function refreshAnalysisOptions() {
         const available = selection.checked && !selection.disabled;
         const open = available && expandedAnalysis === section.key;
         const toggle = document.getElementById(section.toggle);
-        document.getElementById(section.panel).hidden = !open;
+        const panel = document.getElementById(section.panel);
+        panel.hidden = !open;
+        // A closing panel remains briefly visible for its CSS transition,
+        // but must stop accepting focus and interaction immediately.
+        panel.inert = !open;
         document.getElementById(section.editor).disabled = !open;
         // The name remains visible even with no key or during processing.
         // Toggling the name must never rewrite the custom prompt label.
@@ -942,7 +946,10 @@ function setUpAnalysisSections() {
     });
     // Selecting a different format unchecks the speaker radio natively.
     document.querySelectorAll('input[name="transcriptionFormat"]').forEach(radio => {
-        if (radio.id !== "formatSpeakers") radio.addEventListener("change", refreshAnalysisOptions);
+        if (radio.id !== "formatSpeakers") radio.addEventListener("change", () => {
+            refreshAnalysisOptions();
+            refreshUploadAvailability();
+        });
     });
 }
 
@@ -1037,8 +1044,10 @@ function setUpUserPreferences() {
     const availableFormat = formats.find(radio => radio.value === savedFormat && !radio.disabled);
     if (availableFormat) availableFormat.checked = true;
     // Do not open the speaker settings or run a change handler during restore.
-    // If a key is missing, keep raw text and don't lose the saved preference.
+    // If a key is missing, keep raw text for marked/speaker presentations.
+    // Omission remains selectable, but cannot upload without an analysis.
     refreshAnalysisOptions();
+    refreshUploadAvailability();
 
     formats.forEach(radio => radio.addEventListener("change", () => {
         if (radio.checked && !radio.disabled) writeStored(TRANSCRIPTION_FORMAT_STORAGE_KEY, radio.value);
@@ -1105,13 +1114,20 @@ function validateAudioFile(file) {
     return "";
 }
 
+function missingAnalysisForOmittedTranscription() {
+    return document.querySelector('input[name="transcriptionFormat"]:checked')?.value === "omit"
+        && !["optSummary", "optQuestions", "optCustom"].some(id => document.getElementById(id).checked);
+}
+
 function refreshUploadAvailability() {
     const input = document.getElementById("audioFile");
     const file = input.files?.[0];
     const missingCustomPrompt = document.getElementById("optCustom").checked && !customPromptText.trim();
+    const missingAnalysis = missingAnalysisForOmittedTranscription();
+    document.getElementById("omittedTranscriptionWarning").hidden = !missingAnalysis;
     // The disabled file input also records the existing one-job-per-page lock.
     document.getElementById("button").disabled =
-        input.disabled || missingCustomPrompt || Boolean(file && validateAudioFile(file));
+        input.disabled || missingCustomPrompt || missingAnalysis || Boolean(file && validateAudioFile(file));
 }
 
 function refreshFileInfo(showMissing = false) {
@@ -1190,10 +1206,38 @@ function stopProcessing() {
     });
 }
 
+// A known preflight rejection means the server did not start a job.
+const openAIPreflightMessages = {
+    openai_key_missing: "Ange en OpenAI API-nyckel för den valda analysen.",
+    openai_key_rejected: "OpenAI godkände inte API-nyckeln. Kontrollera nyckeln.",
+    openai_model_unavailable: "OpenAI gav inte åtkomst till vald modell eller modellinformationen. Kontrollera nyckelns behörighet eller välj en annan modell.",
+    openai_quota: "OpenAI-kontots tillgängliga kvot är förbrukad. Kontrollera kontots fakturering och budget.",
+    openai_rate_limit: "OpenAI begränsar antalet anrop just nu. Försök igen om en stund.",
+    openai_connection: "Kunde inte nå OpenAI i tid. Försök igen om en stund.",
+    openai_unavailable: "OpenAI är tillfälligt otillgängligt. Försök igen om en stund.",
+    openai_check_failed: "Kunde inte kontrollera API-nyckeln och modellen. Kontrollera inställningarna och försök igen.",
+};
+
+async function readOpenAIPreflightMessage(response) {
+    if (![400, 429, 503].includes(response.status)) return "";
+    try {
+        const code = (await response.json())?.detail?.code;
+        // Never display arbitrary detail from a server or upstream response.
+        return typeof code === "string" && Object.prototype.hasOwnProperty.call(openAIPreflightMessages, code)
+            ? openAIPreflightMessages[code] : "";
+    } catch (err) {
+        return "";
+    }
+}
+
 // ✅ Upload handler
 async function uploadFile() {
     if (processingActive || document.getElementById("button").disabled) return;
     if (document.getElementById("optCustom").checked && !customPromptText.trim()) return;
+    if (missingAnalysisForOmittedTranscription()) {
+        refreshUploadAvailability();
+        return;
+    }
 
     const fileInput = document.getElementById("audioFile");
     const file = fileInput.files?.[0];
@@ -1202,24 +1246,19 @@ async function uploadFile() {
         return;
     }
 
-    // Preserve the existing one-job-per-page behaviour and encryption key.
+    // Preserve the one-job-per-page lock, but remember each previous state
+    // so an explicit rejection before job creation can be corrected in place.
+    const controls = [
+        ...["audioFile", "enableEncryption", "apiKey", "modelSelect",
+            "optSummary", "openSummaryEditor", "summaryStyle", "accuracySelect",
+            "fastEngine", "optQuestions", "openQuestionsEditor", "openSpeakersEditor",
+            "optCustom", "openCustomEditor", "button"].map(id => document.getElementById(id)),
+        ...document.querySelectorAll('input[name="transcriptionFormat"]'),
+    ];
+    const previousStates = controls.map(control => [control, control.disabled]);
+    let preflightRejected = false;
     startProcessing();
-    fileInput.disabled = true;
-    document.getElementById("enableEncryption").disabled = true;
-    document.getElementById("apiKey").disabled = true;
-    document.getElementById("modelSelect").disabled = true;
-    document.getElementById("optSummary").disabled = true;
-    document.getElementById("openSummaryEditor").disabled = true;
-    document.getElementById("summaryStyle").disabled = true;
-    document.querySelectorAll('input[name="transcriptionFormat"]').forEach(rb => rb.disabled = true);
-    document.getElementById("accuracySelect").disabled = true;
-    document.getElementById("fastEngine").disabled = true;
-    document.getElementById("optQuestions").disabled = true;
-    document.getElementById("openQuestionsEditor").disabled = true;
-    document.getElementById("openSpeakersEditor").disabled = true;
-    document.getElementById("optCustom").disabled = true;
-    document.getElementById("openCustomEditor").disabled = true;
-    document.getElementById("button").disabled = true;
+    controls.forEach(control => control.disabled = true);
     expandedAnalysis = "";
     refreshAnalysisOptions();
 
@@ -1318,13 +1357,23 @@ async function uploadFile() {
         // Store API key locally
         localStorage.setItem("openai_api_key", document.getElementById("apiKey").value.trim());
 
-        updateProcessingStatus("Laddar upp ljudfilen…");
+        const needsOpenAI = summarizeChecked || questionsChecked || customChecked
+            || ["marked", "speakers"].includes(formData.get("transcription_format"));
+        updateProcessingStatus(needsOpenAI
+            ? "Laddar upp ljudfilen och kontrollerar API-nyckeln och modellen…"
+            : "Laddar upp ljudfilen…");
         let response = await fetch("/upload/", {
             method: "POST",
             body: formData
         });
 
         if (!response.ok) {
+            const preflightMessage = await readOpenAIPreflightMessage(response);
+            if (preflightMessage) {
+                preflightRejected = true;
+                setStatus("error", preflightMessage + " Ingen transkribering startades.");
+                return;
+            }
             setStatus("error", response.status === 413
                 ? "Uppladdningen misslyckades (413). Servern tog inte emot filen eftersom den var för stor."
                 : `Uppladdningen misslyckades (statuskod ${response.status}).`);
@@ -1341,6 +1390,12 @@ async function uploadFile() {
             "Kunde inte förbereda eller skicka ljudfilen, eller läsa uppladdningssvaret. Bearbetningen kan fortfarande pågå på servern.");
     } finally {
         stopProcessing();
+        if (preflightRejected) {
+            globalEncryptionKeyBase64 = "";
+            previousStates.forEach(([control, disabled]) => control.disabled = disabled);
+            refreshAnalysisOptions();
+            refreshUploadAvailability();
+        }
     }
 }
 
@@ -1395,6 +1450,50 @@ async function downloadResult(file_id, filename) {
     setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }
 
+// Use only fixed, safe descriptions for known job/analysis failure codes.
+const analysisFailureReasons = {
+    openai_key_rejected: "OpenAI godkände inte API-nyckeln.",
+    openai_model_unavailable: "OpenAI gav inte åtkomst till vald modell eller det begärda anropet.",
+    openai_quota: "OpenAI-kontots tillgängliga kvot är förbrukad.",
+    openai_rate_limit: "OpenAI begränsade antalet anrop.",
+    openai_connection: "Anslutningen till OpenAI misslyckades eller tog för lång tid.",
+    openai_unavailable: "OpenAI var tillfälligt otillgängligt.",
+    openai_request_rejected: "OpenAI avvisade analysanropet.",
+    analysis_failed: "Ett tekniskt fel uppstod under analysen.",
+    analysis_no_result: "Analysen gav inget användbart resultat.",
+    analysis_incomplete: "Analysen returnerade inte tillräckligt av den ursprungliga texten.",
+};
+const jobFailureReasons = {
+    job_decryption: "Ljudfilen kunde inte dekrypteras.",
+    job_memory: "Servern hade inte tillräckligt med minne.",
+    job_result: "Resultatdokumentet kunde inte skapas eller sparas.",
+    job_setup: "Ljudfilen eller transkriberingsmotorn kunde inte förberedas.",
+    job_transcription: "Transkriberingen misslyckades. Kontrollera ljudfilen och försök igen.",
+};
+
+function knownFailureReason(reasons, code) {
+    return typeof code === "string" && Object.prototype.hasOwnProperty.call(reasons, code)
+        ? reasons[code] : "";
+}
+
+function analysisWarning(failures) {
+    if (!Array.isArray(failures) || !failures.length) return "";
+    const names = new Set(["Markering av misstänkta fel", "Talaranalys", "Sammanfattning",
+        "Uppföljningsfrågor", "Anpassad analys"]);
+    const failed = new Set(), skipped = new Set(), reasons = new Set();
+    for (const failure of failures) {
+        if (!failure || !names.has(failure.task)) continue;
+        (failure.skipped === true ? skipped : failed).add(failure.task);
+        reasons.add(knownFailureReason(analysisFailureReasons, failure.code)
+            || "Ett tekniskt fel uppstod under analysen.");
+    }
+    const parts = ["Transkriberingen är klar, men alla analyser kunde inte genomföras."];
+    if (failed.size) parts.push("Misslyckades: " + [...failed].join(", ") + ".");
+    if (skipped.size) parts.push("Hoppades över: " + [...skipped].join(", ") + ".");
+    parts.push(...reasons);
+    return parts.join(" ");
+}
+
 // The same download attempt serves both the automatic and manual paths.
 async function attemptResultDownload(automatic) {
     const button = document.getElementById("retryDownload");
@@ -1404,11 +1503,14 @@ async function attemptResultDownload(automatic) {
     setStatus("info", "Hämtar resultatfilen…");
     try {
         await downloadResult(completedResult.fileId, completedResult.filename);
-        setStatus("success", "Transkribering och analys avslutad. Nedladdning sker automatiskt. "
-            + "Du kan ladda ner det igen manuellt så länge du inte laddar om sidan.");
+        const warning = completedResult.warning || "";
+        setStatus(warning ? "warning" : "success",
+            (warning || "Transkribering och analys avslutad.") + " Nedladdning sker automatiskt. "
+            + "Du kan ladda ner resultatet igen manuellt så länge du inte laddar om sidan.");
         button.textContent = "Ladda ner igen";
     } catch (err) {
-        setStatus("warning", "Resultatet är klart, men "
+        setStatus("warning", (completedResult.warning ? completedResult.warning + " " : "")
+            + "Resultatet är klart, men "
             + (automatic ? "den automatiska nedladdningen" : "nedladdningen")
             + " misslyckades" + describeDownloadFailure(err)
             + (err && err.status === 404
@@ -1436,7 +1538,14 @@ async function checkStatus(file_id) {
         try {
             const response = await fetch(`/transcription/${file_id}`);
             if (!response.ok) {
-                setStatus("error", `Serverfel (${response.status}). Ett fel uppstod vid transkriberingen.`);
+                let reason = "";
+                try {
+                    const failure = await response.json();
+                    if (failure?.done === true) reason = knownFailureReason(jobFailureReasons, failure.error);
+                } catch (err) {
+                    // Unknown gateway/HTML response: keep the generic status.
+                }
+                setStatus("error", reason || `Serverfel (${response.status}). Ett fel uppstod vid transkriberingen.`);
                 return;
             }
             result = await response.json();
@@ -1454,14 +1563,16 @@ async function checkStatus(file_id) {
             continue;
         }
         if (result.error) {
-            setStatus("error", result.status || "Ett fel uppstod vid transkriberingen.");
+            setStatus("error", knownFailureReason(jobFailureReasons, result.error)
+                || "Ett fel uppstod vid transkriberingen.");
             return;
         }
         if (!result.done) {
             updateProcessingStatus(result.status || "Transkribering pågår…");
             continue;
         }
-        completedResult = { fileId: file_id, filename: result.download_filename };
+        completedResult = { fileId: file_id, filename: result.download_filename,
+            warning: analysisWarning(result.analysis_failures) };
         updateProcessingStatus("Hämtar resultatfilen…");
         await attemptResultDownload(true);
         return;

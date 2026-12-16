@@ -73,6 +73,28 @@ class ProcessingOverlayTests(unittest.TestCase):
         self.assertIn('id="formatSpeakers"', html)
         self.assertGreater(html.index('id="customPromptWarning"'), html.index('id="customOptions"'))
 
+    def test_omit_presentation_markup(self):
+        html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
+        self.assertIn('value="omit" id="formatOmit"', html)
+        self.assertIn('aria-describedby="omittedTranscriptionWarning"', html)
+        self.assertIn('id="omittedTranscriptionWarning" class="summary-prompt-state" role="status" hidden', html)
+        self.assertLess(html.index('id="speakersOptions"'), html.index('id="formatOmit"'))
+
+    def test_analysis_panel_transitions(self):
+        html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
+        css = (ROOT / 'static/styles/styles.css').read_text(encoding='utf-8')
+        for panel in ('summaryOptions', 'questionsOptions', 'customOptions', 'speakersOptions'):
+            self.assertRegex(html, rf'id="{panel}" class="summary-options" hidden inert>\s*'
+                                   r'<div class="summary-options-clip">\s*'
+                                   r'<div class="summary-options-content">')
+        self.assertRegex(css, r'\.summary-options\s*\{[^}]*display: grid;[^}]*grid-template-rows: 1fr;[^}]*transition:')
+        self.assertRegex(css, r'\.summary-options\[hidden\]\s*\{[^}]*grid-template-rows: 0fr;[^}]*pointer-events: none;')
+        for panel in ('summaryOptions', 'questionsOptions', 'customOptions', 'speakersOptions'):
+            self.assertNotRegex(css, rf'#{panel}\s*\{{[^}}]*\bmargin')
+        self.assertNotRegex(css, r'\.summary-options(?:\[hidden\])?\s*\{[^}]*\bmargin')
+        self.assertRegex(css, r'@media \(prefers-reduced-motion: reduce\)\s*\{\s*'
+                              r'\.summary-options,\s*\.summary-options\[hidden\],[^{]*\{\s*transition: none;')
+
     def test_prompt_transfer_markup(self):
         html = (ROOT / 'static/index.html').read_text(encoding='utf-8')
         css = (ROOT / 'static/styles/styles.css').read_text(encoding='utf-8')

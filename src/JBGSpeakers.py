@@ -296,6 +296,6 @@ class SpeakersMixin:
             self.analyze_speakers = self._append_speaker_register(dialogue, register)
 
         except Exception as e:
-            logger.error(f"An error occurred while analyzing speakers: {e}")
+            self.record_analysis_error("Talaranalys", e)
             self.analyze_speakers = ""
             self.speaker_register = {}
