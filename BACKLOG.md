@@ -1,15 +1,32 @@
-# Backlog - JBGTransciption
+# Backlog - JBGtranscription
 
 The version number is kept only in `VERSION`, and each release is tagged
 `v<version>` on GitHub.
 
 ## Known issues
 
-## Planned improvments
+- Speaker identification is still labelled beta: speaker assignments are
+  inferred from text and can be incorrect.
+- The model price table has no recorded verification date
+  (`_kontrollerad` is null). Check the prices against the provider before
+  setting that date; do not treat the displayed cost estimate as an invoice.
 
-- [ ] Reconcile the previously documented self-configuring local start script
-  with the checked-in CONFIG-based template. The user-specific script may
-  differ; automatic configuration is not part of this test-gate change.
+## Planned improvements (proposed priority)
+
+- [ ] Decide whether to remove speaker identification completely. The "Fråga–svar"
+  summary type now covers most of what it was for, and it remains a beta
+  whose labels can be wrong. Removing it means the "Med talarangivelser"
+  presentation and its editor target, `speaker_diarization` in the policy,
+  `SPEAKER_FORMAT_SUFFIX`, the register handling and its constants,
+  `JBG_DIARIZATION_SEGMENT_TOKENS`, the README section, and the server's
+  mapping of an old `speakers=true` request. Saved speaker instructions in
+  users' browsers would simply no longer be used.
+
+- [ ] Investigate a combined presentation of marked suspected errors and
+  readable timestamps. Preserve the correspondence to the original audio:
+  a rewritten text must not receive timestamps that can no longer be traced
+  to its source segments. Define the fallback if the AI marking fails.
+  Keep the existing separate presentations available.
 
 - [ ] Support recordings in languages other than Swedish, for a limited set
   of languages. Today everything assumes Swedish: the KB-Whisper models from
@@ -31,16 +48,15 @@ The version number is kept only in `VERSION`, and each release is tagged
   - What a translated transcription means for traceability: the document
     should state that the text is a translation and keep the original
     available, since a translation cannot be checked against the audio.
-- [ ] Consider removing speaker identification completely. The "Fråga–svar"
-  summary type now covers most of what it was for, and it remains a beta
-  whose labels can be wrong. Removing it means the "Med talarangivelser"
-  presentation and its editor target, `speaker_diarization` in the policy,
-  `SPEAKER_FORMAT_SUFFIX`, the register handling and its constants,
-  `JBG_DIARIZATION_SEGMENT_TOKENS`, the README section, and the server's
-  mapping of an old `speakers=true` request. Saved speaker instructions in
-  users' browsers would simply no longer be used.
-- [ ] Investigate if batching and moving window can improve execution time for the transcription step without big loss of accuracy
-- [ ] Investigare if marking of suspected errors and timestamps in the transcribed text can be combined
+
+- [ ] Investigate whether batching and a moving window can improve
+  transcription execution time without significant loss of accuracy. Compare
+  representative recordings with the current fast and slow engines.
+
+- [ ] Revisit automatic configuration of the local start script if needed.
+  The checked-in CONFIG-based template is the supported shared starting
+  point and runs the test gate. The user-specific script may differ and
+  remains local; automatic configuration is not required for release.
 
 ## Solved
 
@@ -74,8 +90,8 @@ The version number is kept only in `VERSION`, and each release is tagged
   audio or creating a job, only when an AI analysis or presentation is
   selected. Use one bounded SDK call, return safe Swedish error messages
   and unlock the browser form for correction and retry. A successful
-  metadata check does not guarantee later inference or quota; errors
-  during processing remain the next planned improvement.
+  metadata check does not guarantee later inference or quota; the subsequent
+  analysis-failure handling above addresses errors during processing.
 
 - [X] Upgrade GitHub Actions in both deployment workflows to Node.js
   24-compatible releases and document the self-hosted runner requirement.
@@ -106,7 +122,8 @@ The version number is kept only in `VERSION`, and each release is tagged
   presentation in browser localStorage, alongside the existing accuracy
   preference. Restore only models supplied by the current server menu and
   formats available with the current API key, without opening settings
-  panels. Do not persist the encryption or optional analysis selections.
+  panels. Preserve a deliberate omission choice and require an analysis
+  before upload, even after key removal. Do not persist the encryption or optional analysis selections.
 
 - [X] Keep at most one analysis or speaker-presentation settings panel
   expanded at a time, independently of the selected analysis checkboxes
@@ -134,7 +151,8 @@ The version number is kept only in `VERSION`, and each release is tagged
 - [X] Apply the same API key presence check on page load and when the key
   changes. Disable the model menu, all optional analyses and model-dependent
   presentations without a key, clear selected AI options and return to raw
-  text if needed, hide their editors, but keep saved instructions. Explain
+  text for the marked or speaker presentation if needed, hide their editors,
+  but keep saved instructions and the deliberate omission choice. Explain
   why the choices are unavailable; this does not validate the key with OpenAI.
 - [X] Place the manual download button in the upload button's position above
   the status text once the job is complete; reloading the page restores the
@@ -191,8 +209,9 @@ The version number is kept only in `VERSION`, and each release is tagged
   are not interviews, such as meetings. One editor dialog now serves the
   summary, both analyses and the custom analysis. The custom analysis starts
   with a fixed opening from `custom_analysis_preamble` that cannot be edited;
-  checking the box opens the editor, Klar leaves it checked only if something
-  was written, and the text is kept in the browser between visits. The speaker
+  the initial editor interaction has since been superseded by the unified
+  collapsible settings panels above, and the text is kept in the browser
+  between visits. The speaker
   answer format moved from the editable instruction into the code, so an
   edited instruction cannot break the layout. Suspected errors stay
   non-editable: their instruction defines the marker format the document
@@ -241,7 +260,8 @@ The version number is kept only in `VERSION`, and each release is tagged
   startup, since the folders can be shared by several instances. Old entries
   in the in-memory `jobs` dict are pruned by the same sweep, and an error
   without a message is stored as its type name instead of reading as success
-- [X] Take speaker identification out of beta. Two runs of a seven-segment
+- [X] Improve the consistency of speaker identification (still labelled beta).
+  Two runs of a seven-segment
   recording, with six register hand-offs each, produced the same five
   speakers and no verbatim repetition at any seam; the single-call runs it
   replaced had given 7, 6 and 6. `_deduplicate_blocks` is removed with it,

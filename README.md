@@ -15,7 +15,9 @@ The completed transcription and selected analyses are assembled as a **Microsoft
   - Suggest **follow-up questions**, from an editable instruction
   - Show the transcription **with speaker labels** (beta), from an editable instruction
   - Run a **custom analysis** ("Anpassad") from your own instruction, for example of a meeting recording
-- 📝 Generate the complete result as a structured `.docx` document
+- 📝 Generate the result as a structured `.docx` document, with readable timestamps or an analyses-only option
+- 🧰 Validate uploads and OpenAI access, with recoverable analysis errors and clear status messages
+- 💾 Remember ordinary choices and import/export saved named prompt instructions
 - 🧩 Separate Word headings for each available output section
 - 🧱 Convert AI Markdown-style structure to native Word headings, lists and text formatting
 - 🟨 Show suspected transcription errors with Word highlighting instead of `[FEL?]` control tags
@@ -169,7 +171,7 @@ Then open:
 4. Select the desired analysis options. Only one selected analysis or speaker-presentation settings panel is expanded at a time. Click the name of a selected analysis to open or close its settings, independently of the checkbox; clicking an unselected name selects it and opens its settings. Collapsing a panel does not change any selection or instruction. Panels slide and fade smoothly when opening or closing (including the speaker settings), unless reduced motion is enabled in the browser or operating system. Collapsed panels occupy no space between option rows.
 5. Click **Ladda upp**. All analysis settings panels collapse while the job runs; the checked analyses and chosen instructions remain in effect. If any selected operation uses OpenAI, the server first checks the API key and selected model via a model metadata request, before saving the audio to its upload directory or creating a transcription job. A rejected check shows a Swedish reason and unlocks the form so the user can correct the settings and retry without reloading. Raw text and timestamps without AI analysis skip this check.
 6. Follow the processing status in the GUI. Status messages below the action button distinguish completed downloads, warnings (for example a failed download or uncertain job status), errors and informational messages using both wording and colour.
-7. When transcription and all selected analyses are complete, the browser starts downloading the `.docx` file automatically.
+7. When the result is ready, the browser starts downloading the `.docx` file automatically. If some analyses failed, the available output is downloaded with a warning.
 8. When the job is complete, the download button replaces **Ladda upp** above the status text. The success message explains that downloading is automatic and manual downloads are available until the page is reloaded. If you cannot find the document, choose **Ladda ner igen**. If the automatic download fails, choose **Försök ladda ner igen**. Neither action uploads the audio or runs the transcription or analyses again. The same result and filename are requested, and with encryption enabled the same in-memory encryption key is sent. Keep the page open: reloading or closing it loses the completed job's information and the key. A repeat download is possible only while the result is still available on the server. Reload the page when you are ready to start another job.
 
 The transcription text itself is never inserted into the GUI.
@@ -192,7 +194,9 @@ permissions, remaining quota or successful later analysis calls.
 
 A successful preflight is not a guarantee of later inference success. If an
 analysis fails, the result still contains the original transcription (or an
-already successful selected presentation) and any analyses that finished.
+already successful selected presentation) and any analyses that finished,
+unless the user deliberately omitted the transcription. In that case the
+transcription stays omitted, even if every analysis fails.
 A failed marking or speaker presentation falls back to raw transcription.
 The relevant section explains the reason, and **Om transkriberingen** lists
 failed and skipped analyses. The page shows a warning instead of a green
@@ -215,10 +219,12 @@ raw exception text. Statistics cover calls with reported usage only.
 The browser remembers the last explicitly chosen accuracy, fast/slow engine,
 transcription presentation and OpenAI model using `localStorage`. They are
 restored on page load in the same browser. A model removed from the server
-menu falls back to the server's default; a presentation that requires an
-API key falls back to raw text if the key is absent. Entering a key later
-does not automatically select a model-dependent presentation. Restoring a
-speaker presentation does not expand its settings panel.
+menu falls back to the server's default; the marked or speaker presentation
+falls back to raw text if the key is absent. Entering a key later does not
+automatically select one of those presentations. The omission preference
+is restored even without a key, but upload is blocked until at least one
+analysis is selected. Restoring a speaker presentation does not expand its
+settings panel.
 
 Encryption continues to default to enabled, and the optional summary,
 follow-up questions and custom analysis checkboxes are not restored. The
@@ -496,7 +502,7 @@ document falls back to the raw text with a line saying why.
 
 ### Speaker identification
 
-Speaker identification is one of the four presentations of the transcription,
+Speaker identification is one of the transcription presentation options,
 **Med talarangivelser (beta)**, rather than a separate analysis. The section
 then shows the whole text as a dialogue, with the identified speakers listed
 at the end, and like the marked presentation it cannot be combined with
@@ -779,6 +785,29 @@ The page shows the version under the title, e.g. "Version 1.1.0 · a1b2c3d (prod
 
 - The version number is kept only in the file `VERSION`; other places, such as `BACKLOG.md`, refer to it. Update it by hand for each release and tag the commit with the same number, e.g. `v1.1.0`.
 - Commit, branch and environment come from `build_info.json`, written by `scripts/write_build_info.py` in the build step of both workflows, since the deployed package does not contain `.git`. Locally, the commit is read from git; without git the line shows only the version and "(lokal)".
+
+#### Release workflow
+
+1. On a clean, synchronized `dev` branch, update `VERSION` and documentation.
+   Run the JavaScript and Python test suites and push the release commit.
+2. Wait for the Dev GitHub Actions build and Azure deployment to succeed.
+   Verify the version/commit displayed by Azure Dev and smoke-test transcription,
+   an AI analysis, automatic/manual download, and the analyses-only option.
+   Record the exact verified Dev commit.
+3. On a clean, synchronized `prod` branch, merge that verified commit.
+   Check that the resulting Git tree is identical to the tested Dev tree
+   and run the test suites again. Do not force-push or silently resolve a
+   divergent production tree.
+4. Create an annotated tag `v<version>` on the production release commit, and
+   push the production branch and tag together. Wait for the Prod build and
+   deployment, then smoke-test Azure Prod and verify its version/commit.
+   A tag or successful push alone does not establish a successful deployment.
+
+Recent release highlights: test gates for local startup and both Azure
+workflows; Node.js 24-compatible actions; OpenAI model preflight and
+recoverable analysis errors; smoothly animated analysis panels with consistent
+spacing; readable Word timestamps; analyses-only documents; and updated
+GPT-5 tokenization support. The version itself remains in `VERSION`.
 
 ### What "encrypted on the server" means
 
