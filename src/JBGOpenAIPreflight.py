@@ -1,5 +1,6 @@
 """A metadata-only check before starting a job that uses OpenAI."""
 import openai
+from src.JBGOpenAIErrors import classify_openai_error
 
 # Fixed application-owned messages: never return or log the upstream error,
 # which can contain a fragment of the API key or other request details.
@@ -28,25 +29,7 @@ def check_openai_model(api_key: str, model: str):
     try:
         with openai.OpenAI(api_key=api_key, timeout=10.0, max_retries=0) as client:
             client.models.retrieve(model)
-    except openai.APIConnectionError:
-        # APITimeoutError is a subclass of APIConnectionError in the SDK.
-        return "openai_connection"
-    except openai.APIStatusError as err:
-        status = err.status_code
-        if status == 401:
-            return "openai_key_rejected"
-        if status in (403, 404):
-            return "openai_model_unavailable"
-        if status == 429:
-            if err.code == "insufficient_quota":
-                return "openai_quota"
-            return "openai_rate_limit"
-        if status == 408:
-            return "openai_connection"
-        if status >= 500:
-            return "openai_unavailable"
-        return "openai_check_failed"
-    except Exception:
-        # Fail closed, without exposing SDK exceptions or key fragments.
-        return "openai_check_failed"
+    except Exception as error:
+        code = classify_openai_error(error)
+        return code if code in FAILURES else "openai_check_failed"
     return None

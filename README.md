@@ -188,6 +188,28 @@ raw upstream exception text. A restricted API key may need permission to
 read model metadata. A successful check is not a guarantee of inference
 permissions, remaining quota or successful later analysis calls.
 
+### Failures during transcription or analysis
+
+A successful preflight is not a guarantee of later inference success. If an
+analysis fails, the result still contains the original transcription (or an
+already successful selected presentation) and any analyses that finished.
+A failed marking or speaker presentation falls back to raw transcription.
+The relevant section explains the reason, and **Om transkriberingen** lists
+failed and skipped analyses. The page shows a warning instead of a green
+success message, but automatically downloads the available result; the
+warning remains when downloading again. These status details are kept with
+the in-memory job; after a server restart, the document itself remains the
+source of the analysis outcome.
+
+Authentication, model-access and exhausted-quota errors skip remaining AI
+analyses; temporary connection, rate-limit and service errors do not skip
+independent later analyses. The OpenAI SDK's automatic retries are disabled
+for inference so quota failures are not repeatedly attempted. Existing
+context-length/parameter and incomplete-rewrite handling remains in place.
+A failed transcription or result write is a failed job rather than a partial
+success; the UI reports a safe description of the stage or known cause, not
+raw exception text. Statistics cover calls with reported usage only.
+
 ### Remembered preferences
 
 The browser remembers the last explicitly chosen accuracy, fast/slow engine,

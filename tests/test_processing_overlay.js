@@ -202,6 +202,53 @@ test('unknown or malformed error response does not imply a safe retry', async ()
     }
 });
 
+test('analysis failures keep a warning after automatic and repeated downloads', async () => {
+    const status = done();
+    status.data.analysis_failures = [
+        { task: 'Sammanfattning', code: 'openai_quota', skipped: false },
+        { task: 'Anpassad analys', code: 'openai_quota', skipped: true },
+    ];
+    const s = setup([uploaded(), status, { status: 200 }, { status: 502 }, { status: 200 }]);
+    await s.upload(); clean(s);
+    assert.equal(s.downloads(), 1);
+    assert.equal(s.node('status').attrs['data-kind'], 'warning');
+    assert.match(s.node('status').textContent, /Misslyckades: Sammanfattning/);
+    assert.match(s.node('status').textContent, /Hoppades över: Anpassad analys/);
+    assert.match(s.node('status').textContent, /kvot är förbrukad/);
+    assert.equal(s.node('retryDownload').hidden, false);
+    await s.retry();
+    assert.match(s.node('status').textContent, /kvot är förbrukad/);
+    assert.match(s.node('status').textContent, /502/);
+    await s.retry();
+    assert.equal(s.downloads(), 2);
+    assert.equal(s.node('status').attrs['data-kind'], 'warning');
+    assert.match(s.node('status').textContent, /kvot är förbrukad/);
+});
+
+test('failed job displays safe stage message but does not download', async () => {
+    const s = setup([uploaded(), { status: 500,
+        data: { done: true, error: 'job_result', status: 'sensitive-path' } }]);
+    await s.upload(); clean(s);
+    assert.equal(s.node('status').attrs['data-kind'], 'error');
+    assert.match(s.node('status').textContent, /Resultatdokumentet kunde inte skapas/);
+    assert.doesNotMatch(s.node('status').textContent, /sensitive-path/);
+    assert.equal(s.downloads(), 0);
+    assert.equal(s.node('retryDownload').hidden, true);
+});
+
+test('unknown analysis or fatal error details are not printed', async () => {
+    const partial = done();
+    partial.data.analysis_failures = [{task: 'Sammanfattning', code: '__proto__', message: 'secret'}];
+    const s = setup([uploaded(), partial, { status: 200 }]);
+    await s.upload(); clean(s);
+    assert.match(s.node('status').textContent, /tekniskt fel/);
+    assert.doesNotMatch(s.node('status').textContent, /secret|__proto__/);
+    const failed = setup([uploaded(), { status: 500, data: { done: true, error: 'secret', status: 'secret' } }]);
+    await failed.upload(); clean(failed);
+    assert.match(failed.node('status').textContent, /Serverfel/);
+    assert.doesNotMatch(failed.node('status').textContent, /secret/);
+});
+
 test('successful poll resets failure counter', async () => {
     const s = setup([uploaded(), Error('network'), Error('network'), pending(), Error('network'), done(), { status: 200 }]);
     await s.upload(); clean(s); assert.equal(s.downloads(), 1);

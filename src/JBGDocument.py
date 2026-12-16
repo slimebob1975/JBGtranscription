@@ -15,6 +15,7 @@ from docx.oxml.ns import qn
 from docx.shared import Pt
 from src.JBGBuildInfo import get_build_info
 from src.JBGLogger import JBGLogger
+from src.JBGOpenAIErrors import analysis_failure_text
 from src.JBGModelPrices import call_cost, format_cost, get_price_table
 from src.JBGSpeakers import SPEAKER_REGISTER_SECTION_TITLE
 from src.JBGSpeechToText import ENGINE_FASTER_WHISPER, TRANSCRIPTION_ACCURACY_LABELS, TRANSCRIPTION_ACCURACY_MODELS
@@ -470,7 +471,8 @@ class DocumentMixin:
         label = TRANSCRIPTION_ACCURACY_LABELS.get(level, level)
         used = self.transcriber_model_used
 
-        if not used:
+        failures = self.__dict__.get("analysis_failures", [])
+        if not used and not failures:
             return ""
 
         line = f"Vald noggrannhet: {label}. Modell som användes: {used}."
@@ -485,13 +487,19 @@ class DocumentMixin:
             )
         if self.transcription_from_cache:
             line += " Transkriberingen återanvändes från en tidigare körning av samma ljudfil."
-        parts = [line]
+        parts = [line] if used else []
+        if failures:
+            parts.append("Analysproblem:\n" + "\n".join(
+                f"{failure['task']}: {analysis_failure_text(failure)}" for failure in failures
+            ))
         marked_note = self._marked_text_note()
         if marked_note:
             parts.append(marked_note)
         cost_note = self._cost_note()
         if cost_note:
             parts.append(cost_note)
+        if failures:
+            parts.append("Statistiken omfattar endast anrop med rapporterad tokenanvändning.")
         parts.append(f"Programversion: {self._program_version()}.")
         return "\n\n".join(parts)
 
@@ -530,6 +538,11 @@ class DocumentMixin:
                 "marked": "[Markering av misstänkta fel kunde inte genomföras. Rå text visas i stället.]",
                 "speakers": "[Talaridentifieringen kunde inte genomföras. Rå text visas i stället.]",
             }.get(chosen, "")
+            failure = self.analysis_failure_for({
+                "marked": "Markering av misstänkta fel", "speakers": "Talaranalys"
+            }.get(chosen))
+            if failure:
+                note += "\n\n" + analysis_failure_text(failure)
             body = (self.transcription or "").strip()
             return (
                 TRANSCRIPTION_FORMAT_HEADINGS["raw"],

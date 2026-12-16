@@ -300,42 +300,67 @@ class JBGtranscriber(
                 except Exception as e:
                     logger.error(f"Progress callback failed: {e}")
 
+        self.analysis_failures = []
+        self.blocked_analysis_code = None
+        self.summary = self.follow_up_questions = self.custom_analysis = ""
+        self.marked_text = self.analyze_speakers = ""
+        self.speaker_register = {}
+        self.analyses_on_marked_text = []
+
         # Transcribe the audio files
         report("Transkriberar ljudfilen...")
         self.transcribe()
         
-        # The steps run in the order they appear in the GUI, which is also
-        # the order the sections appear in the document. Marking suspected
-        # errors produces the transcription section itself, so it is first.
-        # Find and mark suspicious phrases if requested
+        # Only the analysis steps are recoverable. Transcription and writing
+        # the document must still succeed for a result to be downloadable.
+        def run_analysis(task, attribute, progress, callback, rewriting=False,
+                         marked_note=None):
+            blocked = self.__dict__.get("blocked_analysis_code")
+            if blocked:
+                message = self.record_analysis_failure(task, blocked, skipped=True)
+                setattr(self, attribute, "" if rewriting else message)
+                return
+            report(progress)
+            try:
+                callback()
+            except Exception as error:
+                message = self.record_analysis_error(task, error)
+                setattr(self, attribute, "" if rewriting else message)
+            if not self.analysis_failure_for(task) and not (getattr(self, attribute, "") or "").strip():
+                message = self.record_analysis_failure(
+                    task, "analysis_incomplete" if rewriting else "analysis_no_result"
+                )
+                setattr(self, attribute, "" if rewriting else message)
+            if self.analysis_failure_for(task) and marked_note in self.analyses_on_marked_text:
+                self.analyses_on_marked_text.remove(marked_note)
+
+        # The steps run in GUI order; rewrite failures fall back to raw text.
         if find_suspicious_phrases:
-            report(f"Letar misstänkta fel...")
-            self.find_suspicious_phrases()
-
-        # Speaker identification likewise produces the transcription section
+            run_analysis("Markering av misstänkta fel", "marked_text",
+                         "Letar misstänkta fel...", self.find_suspicious_phrases, rewriting=True)
         if analyze_speakers:
-            report(f"Försöker identifiera olika talare...")
-            self.do_analyze_speakers_splitted(custom_prompt=speaker_prompt)
-        
-        # Generate a summary if requested
+            run_analysis("Talaranalys", "analyze_speakers",
+                         "Försöker identifiera olika talare...",
+                         lambda: self.do_analyze_speakers_splitted(custom_prompt=speaker_prompt),
+                         rewriting=True)
         if generate_summary:
-            report(f"Genererar sammanfattning...")
-            self.generate_summary(style=summary_style, custom_prompt=summary_prompt)
-        
-        # Suggest follow-up questions if requested
+            run_analysis("Sammanfattning", "summary", "Genererar sammanfattning...",
+                         lambda: self.generate_summary(style=summary_style, custom_prompt=summary_prompt),
+                         marked_note="sammanfattningen")
         if suggest_follow_up_questions:
-            report(f"Föreslår uppföljningsfrågor...")
-            self.suggest_follow_up_questions(custom_prompt=follow_up_prompt)
-            
-
-        # The user's own analysis, last as in the GUI
+            run_analysis("Uppföljningsfrågor", "follow_up_questions", "Föreslår uppföljningsfrågor...",
+                         lambda: self.suggest_follow_up_questions(custom_prompt=follow_up_prompt),
+                         marked_note="följdfrågorna")
         if (custom_analysis_prompt or "").strip():
-            report("Gör den anpassade analysen...")
-            self.run_custom_analysis(custom_analysis_prompt)
-        
-        # Print a message confirming successful completion
-        report(f"Alla steg i analysen genomfördes.")
-            
+            run_analysis("Anpassad analys", "custom_analysis", "Gör den anpassade analysen...",
+                         lambda: self.run_custom_analysis(custom_analysis_prompt),
+                         marked_note="den anpassade analysen")
+
+        if self.analysis_failures:
+            report("Transkriberingen är klar, men alla analyser kunde inte genomföras.")
+        else:
+            report("Alla steg i analysen genomfördes.")
+
         # Write the transcription results to an output file
         report(f"Spara resultatet till fil...")
         self.write_to_output_file()

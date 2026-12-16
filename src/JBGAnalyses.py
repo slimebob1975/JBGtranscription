@@ -96,15 +96,14 @@ class AnalysesMixin:
 
         if not (self.transcription or "").strip():
             logger.warning("No transcription available to summarize.")
-            self.summary = "Sammanfattning var inte tillgänglig"
+            self.summary = self.record_analysis_failure("Sammanfattning", "analysis_no_result")
             return
 
         try:
             text, note = self._analysis_input("sammanfattningen")
             self.summary = self._summarize(instructions + note, text)
         except Exception as e:
-            logger.error(f" Summary generation failed: {e}")
-            self.summary = "Sammanfattning var inte tillgänglig"
+            self.summary = self.record_analysis_error("Sammanfattning", e)
 
     def _summarize(self, instructions, text=None):
         """Run the summary, lowering the token budget if the API rejects the size."""
@@ -361,7 +360,7 @@ class AnalysesMixin:
                 instructions, self.transcription, "Markering av misstänkta fel"
             )
         except Exception as e:
-            logger.error(f"An error occurred while finding suspicious phrases: {e}")
+            self.record_analysis_error("Markering av misstänkta fel", e)
             # Left empty on purpose: when this is the chosen presentation, the
             # document falls back to the raw text rather than printing an error
             # message where the whole transcription should be.
@@ -408,8 +407,7 @@ class AnalysesMixin:
                 ),
             )
         except Exception as e:
-            logger.error(f"An error occurred while generating follow-up questions: {e}")
-            self.follow_up_questions = "Förslag till uppföljande frågor misslyckades"
+            self.follow_up_questions = self.record_analysis_error("Uppföljningsfrågor", e)
 
     def run_custom_analysis(self, custom_prompt):
         """The user's own analysis, after a fixed opening from the policy.
@@ -433,5 +431,4 @@ class AnalysesMixin:
                 "Anpassad analys",
             )
         except Exception as e:
-            logger.error(f"Den anpassade analysen misslyckades: {e}")
-            self.custom_analysis = "Den anpassade analysen misslyckades"
+            self.custom_analysis = self.record_analysis_error("Anpassad analys", e)

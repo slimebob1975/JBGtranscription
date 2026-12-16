@@ -11,32 +11,6 @@ The version number is kept only in `VERSION`, and each release is tagged
   with the checked-in CONFIG-based template. The user-specific script may
   differ; automatic configuration is not part of this test-gate change.
 
-- [ ] **High priority.** Tell the user clearly when the language model fails,
-  and why. Today an invalid API key, a used-up quota, a model the key cannot
-  use and a network failure all give the same result: the job finishes as
-  if successful, the document has the raw text and sections that only say
-  "Sammanfattning var inte tillgänglig", "Förslag till uppföljande frågor
-  misslyckades" or "Den anpassade analysen misslyckades", and the cause
-  appears only in the server log. Further weaknesses:
-  - After an error that will not go away, every remaining analysis is still
-    tried and fails the same way. For a used-up quota or a network failure,
-    the OpenAI library also retries each call, so the user waits longer.
-  - When the whole job fails, the page only says "Ett fel uppstod vid
-    transkriberingen." and the cause goes to the browser console.
-  Proposal:
-  - Translate errors into plain Swedish by kind: key not accepted (401),
-    no access to the model (403/404), quota used up (429 with
-    insufficient_quota), too many requests (other 429), no connection or
-    timeout, and temporary problems at OpenAI (5xx).
-  - After a lasting error (key, quota, model access), skip the remaining
-    analyses and say so once, instead of failing at every step.
-  - Show the reason everywhere it matters: in each affected section of the
-    document, as a summary in "Om transkriberingen", and as a visible
-    message on the page, e.g. "Klart, men analyserna kunde inte göras:
-    OpenAI godkände inte API-nyckeln." A failed job should also show its
-    cause on the page, not only in the console.
-  - Add tests for each kind of error; the fake client in tests/support.py
-    can raise the OpenAI library's own exceptions.
 - [ ] Support recordings in languages other than Swedish, for a limited set
   of languages. Today everything assumes Swedish: the KB-Whisper models from
   KBLab are trained for Swedish, the transcription is run with Swedish as
@@ -106,6 +80,14 @@ The version number is kept only in `VERSION`, and each release is tagged
 - [ ] Investigare if marking of suspected errors and timestamps in the transcribed text can be combined
 
 ## Solved
+
+- [X] Classify OpenAI failures during analysis, skip remaining AI analyses
+  after authentication, model-access or quota failures, preserve successful
+  analyses and raw transcription, and report the safe reasons in the page
+  and Word document (including Om transkriberingen). Disable SDK automatic
+  retries so quota errors are not repeated. Keep temporary failures local
+  to the affected analysis; report fatal job failures with safe stage
+  information and never expose raw exception text to the page.
 
 - [X] Check OpenAI key and selected model metadata at upload before saving
   audio or creating a job, only when an AI analysis or presentation is

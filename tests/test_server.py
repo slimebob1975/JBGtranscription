@@ -176,6 +176,33 @@ class ServerTest(IsolatedServerTest):
             self.assertEqual(response.status_code, 413)
         self.openai_factory.assert_not_called()
 
+    def test_completed_job_reports_analysis_failures_without_failing_download_status(self):
+        failures = [{"task": "Sammanfattning", "code": "openai_quota", "skipped": False}]
+        def complete_with_warning(transcriber, **kwargs):
+            transcriber.analysis_failures = failures
+        with mock.patch.object(FakeTranscriber, "perform_transcription_steps", complete_with_warning):
+            response, _ = self.upload(summarize="true")
+        file_id = response.json()["file_id"]
+        status = self.client.get(f"/transcription/{file_id}")
+        self.assertEqual(status.status_code, 200)
+        self.assertEqual(status.json()["analysis_failures"], failures)
+        self.assertTrue(status.json()["done"])
+        self.assertTrue(status.json()["download_filename"].endswith(".docx"))
+
+    def test_failed_result_write_returns_only_safe_stage_reason(self):
+        def failed_write(transcriber, **kwargs):
+            kwargs["progress_callback"]("Transkriberar ljudfilen...")
+            kwargs["progress_callback"]("Spara resultatet till fil...")
+            raise OSError("sensitive-file-path")
+        with mock.patch.object(FakeTranscriber, "perform_transcription_steps", failed_write):
+            response, _ = self.upload()
+        status = self.client.get(f"/transcription/{response.json()['file_id']}")
+        self.assertEqual(status.status_code, 500)
+        self.assertEqual(status.json()["error"], "job_result")
+        self.assertIn("Resultatdokumentet", status.json()["status"])
+        self.assertNotIn("sensitive-file-path", status.text)
+        self.assertFalse(list(main.UPLOAD_FOLDER.iterdir()))
+
     def test_size_limit(self):
         with mock.patch.dict(os.environ, {"JBG_MAX_UPLOAD_MB": "1"}):
             response = self.client.post("/upload/", files={"file": ("big.wav", b"x" * (1024 * 1024 + 100))},

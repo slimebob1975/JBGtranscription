@@ -9,6 +9,7 @@ import openai
 import os
 import time
 from src.JBGLogger import JBGLogger
+from src.JBGOpenAIErrors import classify_openai_error, PERMANENT_ERRORS, analysis_failure_text
 
 logger = JBGLogger(level="INFO").logger
 
@@ -75,6 +76,22 @@ class LanguageModelMixin:
     model_calls = []
     current_task = ""
 
+    def record_analysis_failure(self, task, code, skipped=False):
+        failures = self.__dict__.setdefault("analysis_failures", [])
+        failure = {"task": task, "code": code, "skipped": skipped}
+        failures.append(failure)
+        if code in PERMANENT_ERRORS:
+            self.blocked_analysis_code = code
+        logger.warning("Analysis %s: %s (%s)", task, code, "skipped" if skipped else "failed")
+        return analysis_failure_text(failure)
+
+    def record_analysis_error(self, task, error):
+        return self.record_analysis_failure(task, classify_openai_error(error))
+
+    def analysis_failure_for(self, task):
+        return next((failure for failure in self.__dict__.get("analysis_failures", [])
+                     if failure["task"] == task), None)
+
     @staticmethod
     def get_permitted_temperature(gpt_model, temperature):
         
@@ -91,6 +108,8 @@ class LanguageModelMixin:
     @staticmethod
     def _is_unsupported_parameter_error(error):
         """True if the API rejected a parameter rather than the request itself."""
+        if isinstance(error, openai.APIStatusError) and error.status_code != 400:
+            return False
         message = str(error).lower()
         return any(marker in message for marker in _UNSUPPORTED_PARAM_MARKERS)
 
@@ -139,17 +158,23 @@ class LanguageModelMixin:
         """Anropar OpenAI:s GPT-modell med en given prompt."""
         # TODO: Consider adding reasoning_effort='none' for gpt-5.1 to get GPT-5.1-level intelligence with ultra-low latency.
 
-        client = openai.OpenAI(api_key=self.api_key)
+        # The SDK otherwise retries 429 quota errors as well as temporary
+        # errors. Fail the current analysis once; later independent analyses
+        # may proceed unless a permanent failure blocks them.
+        client = openai.OpenAI(api_key=self.api_key, max_retries=0)
         started = time.time()
 
-        completion = self._create_completion(
-            client,
-            [
-                {"role": "system", "content": instructions},
-                {"role": "user", "content": input_message},
-            ],
-            max_output_tokens,
-        )
+        try:
+            completion = self._create_completion(
+                client,
+                [
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": input_message},
+                ],
+                max_output_tokens,
+            )
+        finally:
+            client.close()
 
         usage = getattr(completion, "usage", None)
         self._record_model_call(
@@ -175,6 +200,8 @@ class LanguageModelMixin:
     @staticmethod
     def _is_context_length_error(error):
         """Detect an API error caused by exceeding the model's context window."""
+        if isinstance(error, openai.APIStatusError) and error.status_code != 400:
+            return False
         message = str(error).lower()
         return any(marker in message for marker in _CONTEXT_ERROR_MARKERS)
 

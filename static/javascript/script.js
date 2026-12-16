@@ -1430,6 +1430,50 @@ async function downloadResult(file_id, filename) {
     setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }
 
+// Use only fixed, safe descriptions for known job/analysis failure codes.
+const analysisFailureReasons = {
+    openai_key_rejected: "OpenAI godkände inte API-nyckeln.",
+    openai_model_unavailable: "OpenAI gav inte åtkomst till vald modell eller det begärda anropet.",
+    openai_quota: "OpenAI-kontots tillgängliga kvot är förbrukad.",
+    openai_rate_limit: "OpenAI begränsade antalet anrop.",
+    openai_connection: "Anslutningen till OpenAI misslyckades eller tog för lång tid.",
+    openai_unavailable: "OpenAI var tillfälligt otillgängligt.",
+    openai_request_rejected: "OpenAI avvisade analysanropet.",
+    analysis_failed: "Ett tekniskt fel uppstod under analysen.",
+    analysis_no_result: "Analysen gav inget användbart resultat.",
+    analysis_incomplete: "Analysen returnerade inte tillräckligt av den ursprungliga texten.",
+};
+const jobFailureReasons = {
+    job_decryption: "Ljudfilen kunde inte dekrypteras.",
+    job_memory: "Servern hade inte tillräckligt med minne.",
+    job_result: "Resultatdokumentet kunde inte skapas eller sparas.",
+    job_setup: "Ljudfilen eller transkriberingsmotorn kunde inte förberedas.",
+    job_transcription: "Transkriberingen misslyckades. Kontrollera ljudfilen och försök igen.",
+};
+
+function knownFailureReason(reasons, code) {
+    return typeof code === "string" && Object.prototype.hasOwnProperty.call(reasons, code)
+        ? reasons[code] : "";
+}
+
+function analysisWarning(failures) {
+    if (!Array.isArray(failures) || !failures.length) return "";
+    const names = new Set(["Markering av misstänkta fel", "Talaranalys", "Sammanfattning",
+        "Uppföljningsfrågor", "Anpassad analys"]);
+    const failed = new Set(), skipped = new Set(), reasons = new Set();
+    for (const failure of failures) {
+        if (!failure || !names.has(failure.task)) continue;
+        (failure.skipped === true ? skipped : failed).add(failure.task);
+        reasons.add(knownFailureReason(analysisFailureReasons, failure.code)
+            || "Ett tekniskt fel uppstod under analysen.");
+    }
+    const parts = ["Transkriberingen är klar, men alla analyser kunde inte genomföras."];
+    if (failed.size) parts.push("Misslyckades: " + [...failed].join(", ") + ".");
+    if (skipped.size) parts.push("Hoppades över: " + [...skipped].join(", ") + ".");
+    parts.push(...reasons);
+    return parts.join(" ");
+}
+
 // The same download attempt serves both the automatic and manual paths.
 async function attemptResultDownload(automatic) {
     const button = document.getElementById("retryDownload");
@@ -1439,11 +1483,14 @@ async function attemptResultDownload(automatic) {
     setStatus("info", "Hämtar resultatfilen…");
     try {
         await downloadResult(completedResult.fileId, completedResult.filename);
-        setStatus("success", "Transkribering och analys avslutad. Nedladdning sker automatiskt. "
+        const warning = completedResult.warning || "";
+        setStatus(warning ? "warning" : "success",
+            (warning || "Transkribering och analys avslutad.") + " Nedladdning sker automatiskt. "
             + "Du kan ladda ner det igen manuellt så länge du inte laddar om sidan.");
         button.textContent = "Ladda ner igen";
     } catch (err) {
-        setStatus("warning", "Resultatet är klart, men "
+        setStatus("warning", (completedResult.warning ? completedResult.warning + " " : "")
+            + "Resultatet är klart, men "
             + (automatic ? "den automatiska nedladdningen" : "nedladdningen")
             + " misslyckades" + describeDownloadFailure(err)
             + (err && err.status === 404
@@ -1471,7 +1518,14 @@ async function checkStatus(file_id) {
         try {
             const response = await fetch(`/transcription/${file_id}`);
             if (!response.ok) {
-                setStatus("error", `Serverfel (${response.status}). Ett fel uppstod vid transkriberingen.`);
+                let reason = "";
+                try {
+                    const failure = await response.json();
+                    if (failure?.done === true) reason = knownFailureReason(jobFailureReasons, failure.error);
+                } catch (err) {
+                    // Unknown gateway/HTML response: keep the generic status.
+                }
+                setStatus("error", reason || `Serverfel (${response.status}). Ett fel uppstod vid transkriberingen.`);
                 return;
             }
             result = await response.json();
@@ -1489,14 +1543,16 @@ async function checkStatus(file_id) {
             continue;
         }
         if (result.error) {
-            setStatus("error", result.status || "Ett fel uppstod vid transkriberingen.");
+            setStatus("error", knownFailureReason(jobFailureReasons, result.error)
+                || "Ett fel uppstod vid transkriberingen.");
             return;
         }
         if (!result.done) {
             updateProcessingStatus(result.status || "Transkribering pågår…");
             continue;
         }
-        completedResult = { fileId: file_id, filename: result.download_filename };
+        completedResult = { fileId: file_id, filename: result.download_filename,
+            warning: analysisWarning(result.analysis_failures) };
         updateProcessingStatus("Hämtar resultatfilen…");
         await attemptResultDownload(true);
         return;

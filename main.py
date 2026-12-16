@@ -26,6 +26,7 @@ from src.JBGtranscriber import (
     TRANSCRIPTION_CACHE_DIR,
 )
 from src.JBGSecureFileHandler import SecureFileHandler
+from cryptography.exceptions import InvalidTag
 from src.JBGOpenAIPreflight import check_openai_model, FAILURES as OPENAI_PREFLIGHT_FAILURES
 from src.JBGBuildInfo import get_build_info
 from src.JBGModelPrices import get_price_table, price_for, validate_price_table
@@ -309,7 +310,14 @@ def transcribe_audio(
         "created": time.time(),
     })
 
+    phase = "setup"
+
     def progress_callback(message: str):
+        nonlocal phase
+        if message == "Transkriberar ljudfilen...":
+            phase = "transcription"
+        elif message == "Spara resultatet till fil...":
+            phase = "result"
         job = jobs.get(file_id)
         if job is not None:
             job["status"] = message
@@ -358,20 +366,31 @@ def transcribe_audio(
 
         job = jobs.get(file_id)
         if job is not None:
-            job["done"] = True
             if not job.get("status"):
                 job["status"] = "Transkribering avslutad."
             job["error"] = None
+            job["analysis_failures"] = transcriber.__dict__.get("analysis_failures", [])
+            job["done"] = True
 
-    except Exception as e:
-        logger.error(f"Transcription error: {e}")
+    except Exception as error:
+        # Never pass raw exception text (which might contain a key, path or
+        # content) to the browser. Report the failing stage and safe reason.
+        if isinstance(error, InvalidTag):
+            code, message = "job_decryption", "Ljudfilen kunde inte dekrypteras."
+        elif isinstance(error, MemoryError):
+            code, message = "job_memory", "Servern hade inte tillräckligt med minne."
+        elif phase == "result":
+            code, message = "job_result", "Resultatdokumentet kunde inte skapas eller sparas."
+        elif phase == "setup":
+            code, message = "job_setup", "Ljudfilen eller transkriberingsmotorn kunde inte förberedas."
+        else:
+            code, message = "job_transcription", "Transkriberingen misslyckades. Kontrollera ljudfilen och försök igen."
+        logger.error("Transcription job failed: %s (%s)", code, type(error).__name__)
         clean_up_audio_file(Path(file_path))
         job = jobs.setdefault(file_id, {})
+        job["error"] = code
+        job["status"] = message
         job["done"] = True
-        # Some exceptions carry no message, cryptography's InvalidTag among
-        # them. An empty error would read as success in the status endpoint.
-        job["error"] = str(e) or type(e).__name__
-        job["status"] = "Ett fel uppstod vid transkriberingen."
 
 
 class FrameOptionsMiddleware(BaseHTTPMiddleware):
@@ -738,6 +757,7 @@ async def get_transcription_status(file_id: str):
         "done": True,
         "status": "Transkribering avslutad. Startar nedladdning...",
         "download_filename": job.get("download_filename"),
+        "analysis_failures": job.get("analysis_failures", []),
     }
 
 
