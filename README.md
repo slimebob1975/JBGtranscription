@@ -167,12 +167,26 @@ Then open:
 2. Enter an OpenAI API key if you want to use the optional analysis functions or the marked/speaker presentations. Without a key, these choices and the model menu are disabled. Removing the key clears the AI selections (returning a marked/speaker presentation to raw text) but keeps saved prompt instructions. Raw text and timestamps remain available. A non-empty key enables the controls; its validity is not checked at this point.
 3. Select an OpenAI model.
 4. Select the desired analysis options. Only one selected analysis or speaker-presentation settings panel is expanded at a time. Click the name of a selected analysis to open or close its settings, independently of the checkbox; clicking an unselected name selects it and opens its settings. Collapsing a panel does not change any selection or instruction.
-5. Click **Ladda upp**. All analysis settings panels collapse while the job runs; the checked analyses and chosen instructions remain in effect.
+5. Click **Ladda upp**. All analysis settings panels collapse while the job runs; the checked analyses and chosen instructions remain in effect. If any selected operation uses OpenAI, the server first checks the API key and selected model via a model metadata request, before saving the audio to its upload directory or creating a transcription job. A rejected check shows a Swedish reason and unlocks the form so the user can correct the settings and retry without reloading. Raw text and timestamps without AI analysis skip this check.
 6. Follow the processing status in the GUI. Status messages below the action button distinguish completed downloads, warnings (for example a failed download or uncertain job status), errors and informational messages using both wording and colour.
 7. When transcription and all selected analyses are complete, the browser starts downloading the `.docx` file automatically.
 8. When the job is complete, the download button replaces **Ladda upp** above the status text. The success message explains that downloading is automatic and manual downloads are available until the page is reloaded. If you cannot find the document, choose **Ladda ner igen**. If the automatic download fails, choose **Försök ladda ner igen**. Neither action uploads the audio or runs the transcription or analyses again. The same result and filename are requested, and with encryption enabled the same in-memory encryption key is sent. Keep the page open: reloading or closing it loses the completed job's information and the key. A repeat download is possible only while the result is still available on the server. Reload the page when you are ready to start another job.
 
 The transcription text itself is never inserted into the GUI.
+
+### OpenAI preflight check
+
+For model-dependent presentations and analyses, the server makes one
+`GET /models/{model}` metadata request using the supplied key during upload.
+It runs outside the event loop, with a 10-second SDK timeout and no retries.
+The request does not generate text or send recordings or prompt text to OpenAI.
+The upload itself still reaches the server before this check; no application
+job or stored upload is created if the check fails. Authentication failures,
+inaccessible model metadata, quota/rate-limit responses, network failures and
+temporary service errors are reported as fixed application messages, never
+raw upstream exception text. A restricted API key may need permission to
+read model metadata. A successful check is not a guarantee of inference
+permissions, remaining quota or successful later analysis calls.
 
 ### Remembered preferences
 

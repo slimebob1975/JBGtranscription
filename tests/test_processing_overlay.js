@@ -138,6 +138,70 @@ for (const [name, responses, opts, expected] of [
         assert.equal(s.calls.length, count);
     }
 });
+test('preflight rejection restores controls, keeps choices and allows a second encrypted upload', async () => {
+    const s = setup([
+        { status: 400, data: { detail: { code: 'openai_key_rejected', message: 'do not display this' } } },
+        uploaded(), done(), { status: 200 },
+    ], { encrypted: true });
+    s.node('apiKey').value = 'bad-key';
+    s.node('optSummary').checked = true;
+    s.node('modelSelect').value = 'test-model';
+    s.node('enableEncryption').disabled = true; // Required by server policy.
+    await s.upload(); clean(s);
+    assert.deepEqual(s.calls.map(c => c.url), ['/upload/']);
+    assert.match(s.calls[0].detail, /kontrollerar API-nyckeln/);
+    assert.match(s.node('status').textContent, /godkände inte API-nyckeln.*Ingen transkribering startades/);
+    assert.doesNotMatch(s.node('status').textContent, /do not display|bad-key/);
+    for (const id of ['audioFile', 'apiKey', 'modelSelect', 'optSummary', 'button']) {
+        assert.equal(s.node(id).disabled, false, id);
+    }
+    assert.equal(s.node('enableEncryption').disabled, true);
+    assert.equal(s.node('optSummary').checked, true);
+    assert.equal(s.node('modelSelect').value, 'test-model');
+    assert.equal(s.node('retryDownload').hidden, true);
+    assert.equal(vm.runInContext('globalEncryptionKeyBase64', s.context), '');
+    s.node('apiKey').value = 'corrected-key';
+    await s.upload(); clean(s);
+    assert.equal(s.downloads(), 1);
+    assert.equal(s.calls[1].opts.body.get('api_key'), 'corrected-key');
+    assert.equal(s.node('button').hidden, true);
+    assert.notEqual(s.calls[0].opts.body.get('encryption_key'),
+        s.calls[1].opts.body.get('encryption_key'));
+});
+
+test('each recognized preflight code explains failure and unlocks the form', async () => {
+    for (const [status, code, message] of [
+        [400, 'openai_key_missing', /Ange en OpenAI/],
+        [400, 'openai_model_unavailable', /åtkomst till vald modell/],
+        [429, 'openai_quota', /kvot är förbrukad/],
+        [429, 'openai_rate_limit', /begränsar antalet anrop/],
+        [503, 'openai_connection', /Kunde inte nå OpenAI/],
+        [503, 'openai_unavailable', /tillfälligt otillgängligt/],
+        [503, 'openai_check_failed', /Kunde inte kontrollera/],
+    ]) {
+        const s = setup([{ status, data: { detail: { code, message: 'untrusted' } } }]);
+        await s.upload(); clean(s);
+        assert.match(s.node('status').textContent, message);
+        assert.doesNotMatch(s.node('status').textContent, /untrusted/);
+        assert.equal(s.node('audioFile').disabled, false);
+        assert.equal(s.node('button').disabled, false);
+    }
+});
+
+test('unknown or malformed error response does not imply a safe retry', async () => {
+    for (const response of [
+        { status: 503, data: { detail: { code: '__proto__', message: 'untrusted' } } },
+        { status: 400, badJson: true },
+        { status: 502, data: { detail: { code: 'openai_key_rejected' } } },
+    ]) {
+        const s = setup([response]);
+        await s.upload(); clean(s);
+        assert.match(s.node('status').textContent, /Uppladdningen misslyckades/);
+        assert.equal(s.node('audioFile').disabled, true);
+        assert.equal(s.node('button').disabled, true);
+    }
+});
+
 test('successful poll resets failure counter', async () => {
     const s = setup([uploaded(), Error('network'), Error('network'), pending(), Error('network'), done(), { status: 200 }]);
     await s.upload(); clean(s); assert.equal(s.downloads(), 1);

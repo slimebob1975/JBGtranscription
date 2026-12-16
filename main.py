@@ -1,5 +1,6 @@
 from fastapi import FastAPI, File, UploadFile, BackgroundTasks, Form, Request, Response, HTTPException
 from fastapi.responses import JSONResponse, FileResponse
+from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 import os
@@ -25,6 +26,7 @@ from src.JBGtranscriber import (
     TRANSCRIPTION_CACHE_DIR,
 )
 from src.JBGSecureFileHandler import SecureFileHandler
+from src.JBGOpenAIPreflight import check_openai_model, FAILURES as OPENAI_PREFLIGHT_FAILURES
 from src.JBGBuildInfo import get_build_info
 from src.JBGModelPrices import get_price_table, price_for, validate_price_table
 from pathlib import Path
@@ -486,7 +488,7 @@ async def upload_audio(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     encryption_key: str = Form(""),
-    api_key: str = Form(...),
+    api_key: str = Form(""),
     model: str = Form(""),
     summarize: bool = Form(False),
     summary_style: str = Form(""),
@@ -594,6 +596,25 @@ async def upload_audio(
             detail="Custom analysis needs an instruction after the fixed opening.",
         )
 
+    # Reject known oversized uploads before contacting OpenAI. The streaming
+    # size guard below remains for uploads whose size is not known here.
+    max_bytes = read_max_upload_mb() * 1024 * 1024 + 28
+    if file.size is not None and file.size > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File exceeds the maximum upload size of {read_max_upload_mb()} MB.",
+        )
+
+    # Only model-dependent choices require a key. Validate after normalizing
+    # legacy presentation flags, but before allocating a job or writing audio.
+    api_key = api_key.strip()
+    if summarize or questions or custom_analysis or transcription_format in ("marked", "speakers"):
+        failure = await run_in_threadpool(check_openai_model, api_key, model)
+        if failure is not None:
+            status_code, message = OPENAI_PREFLIGHT_FAILURES[failure]
+            logger.warning("OpenAI preflight rejected upload: %s", failure)
+            raise HTTPException(status_code=status_code, detail={"code": failure, "message": message})
+
     # The instruction may contain case-specific context, so only its size is
     # logged, never its content.
     summary_prompt_source = "egen text" if summary_prompt else "standardtext"
@@ -602,7 +623,7 @@ async def upload_audio(
         return f"egen text, {len(text)} tecken" if text else "standardtext"
 
     logger.info(f"""
-          OpenAI API key was provided: {api_key != "sk-..."}\n
+          OpenAI API key was provided: {bool(api_key)}\n
           OpenAI model of choice: {model}\n
           OpenAI API tasks: \n
           \tSummary: {summarize} ({summary_style}, {summary_prompt_source}, {len(summary_prompt)} tecken)\n
@@ -634,7 +655,6 @@ async def upload_audio(
 
     # The browser checks the size before uploading; this is the check for
     # requests that do not come from the page. Encryption adds 28 bytes.
-    max_bytes = read_max_upload_mb() * 1024 * 1024 + 28
     written = 0
     with open(file_path, "wb") as buffer:
         while chunk := file.file.read(1024 * 1024):

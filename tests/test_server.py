@@ -9,6 +9,8 @@ from unittest import mock
 import tests  # noqa: F401
 import main
 from fastapi.testclient import TestClient
+import httpx
+import openai
 
 
 RECEIVED = []
@@ -50,6 +52,11 @@ class ServerTest(IsolatedServerTest):
         self.addCleanup(patcher.stop)
         self.client = TestClient(main.app)
         self.addCleanup(self.client.close)
+        # All API preflights are mocked; no key, network or real inference is needed.
+        openai_patcher = mock.patch("src.JBGOpenAIPreflight.openai.OpenAI")
+        self.openai_factory = openai_patcher.start()
+        self.addCleanup(openai_patcher.stop)
+        self.openai_client = self.openai_factory.return_value.__enter__.return_value
 
     def upload(self, name="a.mp3", **data):
         RECEIVED.clear()
@@ -87,6 +94,87 @@ class ServerTest(IsolatedServerTest):
                                questions="true", questions_prompt="Egna frågor.")
         self.assertEqual((steps["custom_analysis_prompt"], steps["follow_up_prompt"]),
                          ("Lista beslut.", "Egna frågor."))
+
+    def test_preflight_is_skipped_for_non_ai_formats_even_with_a_key(self):
+        for presentation in ("raw", "timestamps"):
+            for key in ("", "not-a-real-key"):
+                with self.subTest(presentation=presentation, key=bool(key)):
+                    response, steps = self.upload(transcription_format=presentation, api_key=key)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIsNotNone(steps)
+        self.openai_factory.assert_not_called()
+
+    def test_preflight_runs_for_every_ai_choice_including_legacy_flags(self):
+        for data in (
+            {"summarize": "true"}, {"questions": "true"},
+            {"custom_analysis": "true", "custom_prompt": "Beslut"},
+            {"transcription_format": "marked"}, {"transcription_format": "speakers"},
+            {"suspicious": "true"}, {"speakers": "true"},
+        ):
+            with self.subTest(data=data):
+                self.openai_factory.reset_mock()
+                model = main.get_price_table()["menu"][-1]
+                response, steps = self.upload(api_key=" test-key ", model=model, **data)
+                self.assertEqual(response.status_code, 200)
+                self.assertIsNotNone(steps)
+                self.openai_factory.assert_called_once_with(
+                    api_key="test-key", timeout=10.0, max_retries=0)
+                self.openai_client.models.retrieve.assert_called_once_with(model)
+                self.openai_factory.return_value.__exit__.assert_called_once()
+
+    def test_missing_api_key_rejected_before_any_job_or_saved_file(self):
+        response, steps = self.upload(api_key="", summarize="true")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"]["code"], "openai_key_missing")
+        self.openai_factory.assert_not_called()
+        self.assertIsNone(steps)
+        self.assertEqual(main.jobs, {})
+        self.assertEqual(list(main.UPLOAD_FOLDER.iterdir()), [])
+        self.assertEqual(list(main.RESULTS_FOLDER.iterdir()), [])
+
+    def test_preflight_failures_are_safe_and_leave_no_job_or_file(self):
+        request = httpx.Request("GET", "https://api.openai.com/v1/models/test")
+        secret = "sensitive-upstream-content"
+
+        def status_error(status, code=None):
+            return openai.APIStatusError(secret,
+                response=httpx.Response(status, request=request),
+                body={"code": code, "message": secret})
+
+        cases = [
+            (status_error(401), 400, "openai_key_rejected"),
+            (status_error(403), 400, "openai_model_unavailable"),
+            (status_error(404), 400, "openai_model_unavailable"),
+            (status_error(429, "insufficient_quota"), 429, "openai_quota"),
+            (status_error(429), 429, "openai_rate_limit"),
+            (status_error(503), 503, "openai_unavailable"),
+            (status_error(408), 503, "openai_connection"),
+            (openai.APITimeoutError(request=request), 503, "openai_connection"),
+            (openai.APIConnectionError(request=request), 503, "openai_connection"),
+            (RuntimeError(secret), 503, "openai_check_failed"),
+        ]
+        for error, status, code in cases:
+            with self.subTest(code=code):
+                self.openai_client.models.retrieve.side_effect = error
+                response, steps = self.upload(api_key=secret, summarize="true")
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(response.json()["detail"]["code"], code)
+                self.assertNotIn(secret, response.text)
+                self.assertIsNone(steps)
+                self.assertEqual(main.jobs, {})
+                self.assertEqual(list(main.UPLOAD_FOLDER.iterdir()), [])
+                self.assertEqual(list(main.RESULTS_FOLDER.iterdir()), [])
+
+    def test_invalid_upload_is_rejected_without_openai_check(self):
+        self.assertEqual(self.upload("video.mp4", summarize="true")[0].status_code, 400)
+        self.assertEqual(self.upload(model="gpt-9", summarize="true")[0].status_code, 400)
+        self.assertEqual(self.upload(custom_analysis="true")[0].status_code, 400)
+        with mock.patch.dict(os.environ, {"JBG_MAX_UPLOAD_MB": "1"}):
+            response = self.client.post("/upload/",
+                files={"file": ("big.wav", b"x" * (1024 * 1024 + 100))},
+                data={"api_key": "sk", "summarize": "true"})
+            self.assertEqual(response.status_code, 413)
+        self.openai_factory.assert_not_called()
 
     def test_size_limit(self):
         with mock.patch.dict(os.environ, {"JBG_MAX_UPLOAD_MB": "1"}):

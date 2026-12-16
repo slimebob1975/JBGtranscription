@@ -18,18 +18,12 @@ The version number is kept only in `VERSION`, and each release is tagged
   "Sammanfattning var inte tillgänglig", "Förslag till uppföljande frågor
   misslyckades" or "Den anpassade analysen misslyckades", and the cause
   appears only in the server log. Further weaknesses:
-  - The key is first used after the transcription, which for a long
-    recording can take an hour.
   - After an error that will not go away, every remaining analysis is still
     tried and fails the same way. For a used-up quota or a network failure,
     the OpenAI library also retries each call, so the user waits longer.
   - When the whole job fails, the page only says "Ett fel uppstod vid
     transkriberingen." and the cause goes to the browser console.
   Proposal:
-  - Check the key at upload, before the transcription starts, by asking
-    OpenAI about the chosen model. The request is free and fast, and
-    reveals both an invalid key and a model the key cannot use. The key
-    must not be logged.
   - Translate errors into plain Swedish by kind: key not accepted (401),
     no access to the model (403/404), quota used up (429 with
     insufficient_quota), too many requests (other 429), no connection or
@@ -112,6 +106,13 @@ The version number is kept only in `VERSION`, and each release is tagged
 - [ ] Investigare if marking of suspected errors and timestamps in the transcribed text can be combined
 
 ## Solved
+
+- [X] Check OpenAI key and selected model metadata at upload before saving
+  audio or creating a job, only when an AI analysis or presentation is
+  selected. Use one bounded SDK call, return safe Swedish error messages
+  and unlock the browser form for correction and retry. A successful
+  metadata check does not guarantee later inference or quota; errors
+  during processing remain the next planned improvement.
 
 - [X] Upgrade GitHub Actions in both deployment workflows to Node.js
   24-compatible releases and document the self-hosted runner requirement.

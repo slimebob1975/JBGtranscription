@@ -1190,6 +1190,30 @@ function stopProcessing() {
     });
 }
 
+// A known preflight rejection means the server did not start a job.
+const openAIPreflightMessages = {
+    openai_key_missing: "Ange en OpenAI API-nyckel för den valda analysen.",
+    openai_key_rejected: "OpenAI godkände inte API-nyckeln. Kontrollera nyckeln.",
+    openai_model_unavailable: "OpenAI gav inte åtkomst till vald modell eller modellinformationen. Kontrollera nyckelns behörighet eller välj en annan modell.",
+    openai_quota: "OpenAI-kontots tillgängliga kvot är förbrukad. Kontrollera kontots fakturering och budget.",
+    openai_rate_limit: "OpenAI begränsar antalet anrop just nu. Försök igen om en stund.",
+    openai_connection: "Kunde inte nå OpenAI i tid. Försök igen om en stund.",
+    openai_unavailable: "OpenAI är tillfälligt otillgängligt. Försök igen om en stund.",
+    openai_check_failed: "Kunde inte kontrollera API-nyckeln och modellen. Kontrollera inställningarna och försök igen.",
+};
+
+async function readOpenAIPreflightMessage(response) {
+    if (![400, 429, 503].includes(response.status)) return "";
+    try {
+        const code = (await response.json())?.detail?.code;
+        // Never display arbitrary detail from a server or upstream response.
+        return typeof code === "string" && Object.prototype.hasOwnProperty.call(openAIPreflightMessages, code)
+            ? openAIPreflightMessages[code] : "";
+    } catch (err) {
+        return "";
+    }
+}
+
 // ✅ Upload handler
 async function uploadFile() {
     if (processingActive || document.getElementById("button").disabled) return;
@@ -1202,24 +1226,19 @@ async function uploadFile() {
         return;
     }
 
-    // Preserve the existing one-job-per-page behaviour and encryption key.
+    // Preserve the one-job-per-page lock, but remember each previous state
+    // so an explicit rejection before job creation can be corrected in place.
+    const controls = [
+        ...["audioFile", "enableEncryption", "apiKey", "modelSelect",
+            "optSummary", "openSummaryEditor", "summaryStyle", "accuracySelect",
+            "fastEngine", "optQuestions", "openQuestionsEditor", "openSpeakersEditor",
+            "optCustom", "openCustomEditor", "button"].map(id => document.getElementById(id)),
+        ...document.querySelectorAll('input[name="transcriptionFormat"]'),
+    ];
+    const previousStates = controls.map(control => [control, control.disabled]);
+    let preflightRejected = false;
     startProcessing();
-    fileInput.disabled = true;
-    document.getElementById("enableEncryption").disabled = true;
-    document.getElementById("apiKey").disabled = true;
-    document.getElementById("modelSelect").disabled = true;
-    document.getElementById("optSummary").disabled = true;
-    document.getElementById("openSummaryEditor").disabled = true;
-    document.getElementById("summaryStyle").disabled = true;
-    document.querySelectorAll('input[name="transcriptionFormat"]').forEach(rb => rb.disabled = true);
-    document.getElementById("accuracySelect").disabled = true;
-    document.getElementById("fastEngine").disabled = true;
-    document.getElementById("optQuestions").disabled = true;
-    document.getElementById("openQuestionsEditor").disabled = true;
-    document.getElementById("openSpeakersEditor").disabled = true;
-    document.getElementById("optCustom").disabled = true;
-    document.getElementById("openCustomEditor").disabled = true;
-    document.getElementById("button").disabled = true;
+    controls.forEach(control => control.disabled = true);
     expandedAnalysis = "";
     refreshAnalysisOptions();
 
@@ -1318,13 +1337,23 @@ async function uploadFile() {
         // Store API key locally
         localStorage.setItem("openai_api_key", document.getElementById("apiKey").value.trim());
 
-        updateProcessingStatus("Laddar upp ljudfilen…");
+        const needsOpenAI = summarizeChecked || questionsChecked || customChecked
+            || ["marked", "speakers"].includes(formData.get("transcription_format"));
+        updateProcessingStatus(needsOpenAI
+            ? "Laddar upp ljudfilen och kontrollerar API-nyckeln och modellen…"
+            : "Laddar upp ljudfilen…");
         let response = await fetch("/upload/", {
             method: "POST",
             body: formData
         });
 
         if (!response.ok) {
+            const preflightMessage = await readOpenAIPreflightMessage(response);
+            if (preflightMessage) {
+                preflightRejected = true;
+                setStatus("error", preflightMessage + " Ingen transkribering startades.");
+                return;
+            }
             setStatus("error", response.status === 413
                 ? "Uppladdningen misslyckades (413). Servern tog inte emot filen eftersom den var för stor."
                 : `Uppladdningen misslyckades (statuskod ${response.status}).`);
@@ -1341,6 +1370,12 @@ async function uploadFile() {
             "Kunde inte förbereda eller skicka ljudfilen, eller läsa uppladdningssvaret. Bearbetningen kan fortfarande pågå på servern.");
     } finally {
         stopProcessing();
+        if (preflightRejected) {
+            globalEncryptionKeyBase64 = "";
+            previousStates.forEach(([control, disabled]) => control.disabled = disabled);
+            refreshAnalysisOptions();
+            refreshUploadAvailability();
+        }
     }
 }
 
