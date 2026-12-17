@@ -58,6 +58,31 @@ The version number is kept only in `VERSION`, and each release is tagged
   point and runs the test gate. The user-specific script may differ and
   remains local; automatic configuration is not required for release.
 
+- [ ] Investigate acoustic speaker diarization as a future development project
+  to improve speaker attribution and, above all, the quality of summaries.
+  Start with a standalone proof of concept rather than changing the current
+  service.
+
+  - Evaluate pyannote.audio (Community-1) for local speaker diarization.
+    Combine its speaker segments with the existing KB-Whisper/faster-whisper
+    word-level timestamps internally; keep the current timestamp presentation
+    in Word unchanged. Consider KBLab's EasyAligner only if alignment proves
+    insufficient.
+  - Use stable speaker labels as evidence for the existing text-based analysis
+    and role assignment, rather than asking the language model to infer all
+    speaker changes from vocabulary and context. Preserve the transcript and
+    treat conflicting or ambiguous assignments as uncertain.
+  - Compare the current approach and the hybrid approach on representative
+    Swedish interviews, including short replies and overlapping speech.
+    Measure speaker attribution, correct attribution of statements in summaries,
+    CPU execution time, peak memory and dependency compatibility in Azure.
+  - Preserve encrypted-at-rest operation: run the acoustic analysis locally
+    using audio in memory, disable telemetry, write no plaintext intermediate
+    files, and retain no speaker embeddings across interviews. Send only the
+    speaker-labelled text, not audio or voice profiles, to the optional
+    language-model analysis. The aim is to distinguish speakers within one
+    recording, not identify people across recordings.
+
 ## Solved
 
 - [X] Allow the user to omit the transcription from the result document.
